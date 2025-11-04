@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Admin Dashboard - Food Retail</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+  <style>
+    .dashboard-card {
+      transition: transform 0.2s ease;
+      cursor: pointer;
+    }
+    .dashboard-card:hover {
+      transform: translateY(-5px);
+    }
+    /* Ensure all cards same height, buttons aligned */
+    .card-body {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      height: 100%;
+    }
+    .card-body button,
+    .card-body a {
+      margin-top: auto;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="container my-5" id="dashboard-container" style="display:none;">
+    <!-- Dashboard content -->
+  </div>
+  
+  <div class="container my-5">
+    <h2 class="mb-4 text-center">Admin Dashboard</h2>
+    <p class="text-center text-muted">Manage categories, products, coupons, stock, and sales</p>
+    
+    <div class="row g-4 mt-4">
+      <!-- Manage Categories -->
+      <div class="col-md-6 col-lg-3">
+        <div class="card text-center dashboard-card" onclick="goTo('admin-categories.html')">
+          <div class="card-body">
+            <h5 class="card-title">Manage Categories</h5>
+            <p class="card-text text-muted">Add, edit, or delete food categories</p>
+            <button class="btn btn-primary">Go</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Manage Products -->
+      <div class="col-md-6 col-lg-3">
+        <div class="card text-center dashboard-card" onclick="goTo('admin-products.html')">
+          <div class="card-body">
+            <h5 class="card-title">Manage Products</h5>
+            <p class="card-text text-muted">Add, edit, or delete products</p>
+            <button class="btn btn-primary">Go</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Manage Coupons -->
+      <div class="col-md-6 col-lg-3">
+        <div class="card text-center dashboard-card" onclick="goTo('admin-coupons.html')">
+          <div class="card-body">
+            <h5 class="card-title">Manage Coupons</h5>
+            <p class="card-text text-muted">Create and manage discounts</p>
+            <button class="btn btn-primary">Go</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Manage Stock -->
+      <div class="col-md-6 col-lg-3">
+        <div class="card text-center dashboard-card" onclick="goTo('admin-stock.html')">
+          <div class="card-body">
+            <h5 class="card-title">Manage Stock</h5>
+            <p class="card-text text-muted">Track and update product stock</p>
+            <button class="btn btn-primary">Go</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- View Sales -->
+      <div class="col-md-6 col-lg-3">
+        <div class="card text-center dashboard-card" onclick="goTo('admin-sales.html')">
+          <div class="card-body">
+            <h5 class="card-title">View Sales</h5>
+            <p class="card-text text-muted">See who purchased your products</p>
+            <button class="btn btn-primary">Go</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ✅ Helper for navigation
+    function goTo(page) {
+      window.location.href = page;
+    }
+  
+    // ✅ Retrieve admin session data
+    const currentUser = JSON.parse(sessionStorage.getItem("adminData")) || null;
+  
+    // ✅ Guard: if not logged in or wrong role → redirect to login
+    if (!currentUser || !currentUser.role || currentUser.role.toLowerCase() !== "admin") {
+      alert("Unauthorized access! Please log in as admin.");
+      window.location.href = "login.html";
+    } else {
+      // ✅ Admin verified — show dashboard
+      document.getElementById("dashboard-container").style.display = "block";
+  
+      // Optional: personalize your dashboard
+      const adminName = currentUser.fullName || currentUser.email || "Admin";
+      const welcomeEl = document.getElementById("welcomeMessage");
+      if (welcomeEl) {
+        welcomeEl.textContent = `Welcome, ${adminName}!`;
+      }
+    }
+  
+    // ✅ Optional logout functionality (if you have a logout button)
+    function logoutAdmin() {
+      sessionStorage.removeItem("adminData");
+      sessionStorage.removeItem("adminToken");
+      window.location.href = "login.html";
+    }
+  </script>
+  
+
+</body>
+</html>

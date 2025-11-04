@@ -1,0 +1,22 @@
+# === Java & Spring Boot ===
+target/
+*.class
+*.log
+*.jar
+*.war
+/.idea
+/.project
+/.classpath
+
+# === Frontend ===
+node_modules/
+dist/
+build/
+
+# === System ===
+.DS_Store
+Thumbs.db
+
+# === Sensitive Files ===
+application.properties
+.env

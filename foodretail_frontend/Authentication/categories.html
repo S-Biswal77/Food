@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Categories - Food Retail</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+  <style>
+    /* Cart icon in header */
+    .cart-header {
+      position: fixed;
+      top: 20px;
+      right: 20px;
+      z-index: 1050;
+      background: #fff;
+      border-radius: 50px;
+      padding: 12px 16px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.15);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      border: 1px solid #dee2e6;
+    }
+    .cart-header:hover {
+      box-shadow: 0 4px 20px rgba(0,0,0,0.2);
+      transform: translateY(-1px);
+    }
+    .cart-badge {
+      background: #dc3545;
+      color: white;
+      border-radius: 50%;
+      padding: 2px 6px;
+      font-size: 12px;
+      font-weight: bold;
+      min-width: 18px;
+      text-align: center;
+      line-height: 1.2;
+    }
+
+    .clickable-card {
+      cursor: pointer;
+      transition: transform 0.2s ease, box-shadow 0.2s ease;
+      text-decoration: none;
+      color: inherit;
+    }
+    .clickable-card:hover {
+      transform: translateY(-5px);
+      box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+      text-decoration: none;
+      color: inherit;
+    }
+  </style>
+</head>
+<body>
+  <!-- Cart Icon Header -->
+  <div class="cart-header" id="cartHeader" onclick="goTo('cart.html')" title="Go to Cart">
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <path d="M7 4h-2l-1 2h2l1-2zm0 0" fill="currentColor" />
+      <path d="M7 18c-1.1 0-1.99.9-1.99 2S5.9 22 7 22s2-.9 2-2-.9-2-2-2zm10 0c-1.1 0-1.99.9-1.99 2S15.9 22 17 22s2-.9 2-2-.9-2-2-2zM7.16 14l.84-2h7.45c.75 0 1.41-.42 1.75-1.05l2.76-5.49-1.72-.86-2.76 5.49H8.53L7.16 14z" fill="currentColor"/>
+    </svg>
+    <span class="cart-badge" id="cartBadge">0</span>
+  </div>
+
+  <div class="container py-5">
+    <h2 class="mb-4" id="welcomeMessage">Welcome, Guest (guest)</h2>
+
+    <!-- Search Bar -->
+    <input type="text" id="searchBox" class="form-control mb-4" placeholder="Search categories...">
+
+    <!-- Dynamic Category Container -->
+    <div class="row" id="categoriesList"></div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+
+
+  <script>
+    const API_BASE = "http://localhost:8080/api/public";
+  
+    // Helper navigation function
+    function goTo(filename){
+      const base = window.location.href.substring(0, window.location.href.lastIndexOf('/') + 1);
+      window.location.href = base + filename;
+    }
+  
+    // Update cart badge count
+    function updateCartBadge() {
+      const cart = JSON.parse(localStorage.getItem('cart')) || [];
+      const uniqueItemsCount = cart.length; // Count of different items
+      document.getElementById('cartBadge').textContent = uniqueItemsCount;
+    }
+  
+    // Display welcome message based on current user
+    function displayWelcomeMessage() {
+      const user = JSON.parse(localStorage.getItem("currentUser"));
+      const welcomeEl = document.getElementById("welcomeMessage");
+      
+      if (!user) {
+        welcomeEl.textContent = "Welcome, Guest (guest)";
+      } else if (user.email === 'guest@foodretail.com' || user.fullName === 'Guest User') {
+        welcomeEl.textContent = "Welcome, Guest";
+      } else {
+        const firstName = user.fullName.split(' ')[0];
+        welcomeEl.textContent = `Welcome, ${firstName}`;
+      }
+    }
+  
+    // ✅ Fetch categories from backend
+    async function fetchCategories() {
+      try {
+        const res = await fetch(`${API_BASE}/categories`);
+        if (!res.ok) throw new Error("Failed to load categories");
+        const categories = await res.json();
+        return categories;
+      } catch (error) {
+        console.error("Error fetching categories:", error);
+        return [];
+      }
+    }
+  
+    // ✅ Render categories dynamically (from backend)
+    async function renderCategories() {
+      const list = document.getElementById("categoriesList");
+      list.innerHTML = `<p class="text-muted">Loading categories...</p>`;
+  
+      const categories = await fetchCategories();
+      list.innerHTML = "";
+  
+      if (categories.length === 0) {
+        list.innerHTML = `<p class="text-muted">No categories available. Please check back later.</p>`;
+        return;
+      }
+  
+      categories.forEach(cat => {
+        const col = document.createElement("div");
+        col.className = "col-md-3 mb-4";
+  
+        col.innerHTML = `
+          <a href="products.html?categoryId=${cat.id}" class="clickable-card">
+            <div class="card h-100 text-center">
+              <img src="${cat.imageUrl || 'https://via.placeholder.com/150'}" class="card-img-top" alt="${cat.name}">
+              <div class="card-body">
+                <h5 class="card-title">${cat.name}</h5>
+              </div>
+            </div>
+          </a>
+        `;
+  
+        list.appendChild(col);
+      });
+    }
+  
+    // Search filter
+    document.getElementById('searchBox').addEventListener('input', function() {
+      const searchValue = this.value.toLowerCase();
+      const cards = document.querySelectorAll('#categoriesList .col-md-3');
+      cards.forEach(card => {
+        const title = card.querySelector('.card-title').textContent.toLowerCase();
+        card.style.display = title.includes(searchValue) ? '' : 'none';
+      });
+    });
+  
+    // Initialize page
+    async function init() {
+      displayWelcomeMessage();
+      updateCartBadge();
+      await renderCategories(); // ✅ now loads from backend
+    }
+  
+    init();
+  </script>
+  
+
+</body>
+</html>

@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Shopping Cart</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css">
+  <style>
+    .cart-item {
+      box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+    }
+    .cart-item img {
+      width: 80px;
+      height: 80px;
+      object-fit: cover;
+    }
+    .discount-section {
+      border: 1px solid #ddd;
+      border-radius: 8px;
+      padding: 15px;
+      background-color: #f8f9fa;
+    }
+    .discount-applied {
+      color: #28a745;
+      font-weight: bold;
+    }
+    .discount-error {
+      color: #dc3545;
+      font-size: 0.875em;
+    }
+  </style>
+</head>
+<body>
+  <div class="container py-4">
+    <h2 class="mb-4">Your Cart</h2>
+    
+    <div class="row" id="cartItems">
+      <!-- Cart items will be populated here -->
+    </div>
+    
+    <!-- Discount Section -->
+    <div class="row mt-4">
+      <div class="col-12">
+        <div class="discount-section">
+          <h5 class="mb-3">Apply Discount</h5>
+          <div class="row">
+            <div class="col-md-8">
+              <input type="text" id="discountCode" class="form-control" placeholder="Enter discount code (e.g., SAVE10, FIRST20)">
+              <div id="discountError" class="discount-error mt-1"></div>
+            </div>
+            <div class="col-md-4">
+              <button id="applyDiscountBtn" class="btn btn-outline-primary w-100">Apply Discount</button>
+            </div>
+          </div>
+          <div id="discountInfo" class="mt-2"></div>
+        </div>
+      </div>
+    </div>
+    
+    <!-- Price Summary -->
+    <div class="row mt-4">
+      <div class="col-12">
+        <div class="bg-light p-3 rounded">
+          <div class="d-flex justify-content-between mb-2">
+            <span>Subtotal:</span>
+            <span id="subtotalAmount">Rs 0.00</span>
+          </div>
+          <div id="discountRow" class="d-flex justify-content-between mb-2" style="display: none !important;">
+            <span class="text-success">Discount:</span>
+            <span id="discountAmount" class="text-success">Rs 0.00</span>
+          </div>
+          <hr>
+          <h4 class="d-flex justify-content-between mb-0">
+            <span>Total:</span>
+            <span id="totalAmount">Rs 0.00</span>
+          </h4>
+        </div>
+      </div>
+    </div>
+    
+    <div class="row mt-3">
+      <div class="col-12">
+        <button id="placeOrderBtn" class="btn btn-success w-100 py-3 fs-5">Place Order</button>
+      </div>
+    </div>
+  </div>
+
+
+  <script>
+    const API_BASE = "http://localhost:8080/api";
+  
+    // ✅ Get current customer or guest session info
+function getUserOrSession() {
+  // Try getting user from both storages
+  let user = JSON.parse(localStorage.getItem("currentUser"));
+
+  if (!user) {
+    user = JSON.parse(sessionStorage.getItem("customerData"));
+  }
+
+  if (user && user.id) {
+    // Logged-in customer
+    console.log("🧑‍💼 Logged in customer:", user.fullName, "| ID:", user.id);
+    return { customerId: user.id, sessionId: null };
+  } else {
+    // Guest flow
+    let sessionId = localStorage.getItem("guestSessionId");
+    if (!sessionId) {
+      sessionId = "guest-" + Date.now();
+      localStorage.setItem("guestSessionId", sessionId);
+    }
+    console.log("👤 Guest session active:", sessionId);
+    return { customerId: null, sessionId };
+  }
+}
+
+  
+    // --- DISCOUNT MASTER ---
+    const discountCodes = {
+      'SAVE10': { type: 'percentage', value: 10, minAmount: 100, description: '10% off on orders above Rs 100' },
+      'FIRST20': { type: 'percentage', value: 20, minAmount: 200, description: '20% off on orders above Rs 200' },
+      'FLAT50': { type: 'fixed', value: 50, minAmount: 300, description: 'Rs 50 off on orders above Rs 300' },
+      'WELCOME15': { type: 'percentage', value: 15, minAmount: 150, description: '15% off on orders above Rs 150' }
+    };
+  
+    let appliedDiscount = null;
+  
+    // --- FETCH CART ITEMS FROM BACKEND ---
+async function fetchCartItems() {
+  const { customerId, sessionId } = getUserOrSession();
+  const params = new URLSearchParams();
+  if (customerId) params.append("customerId", customerId);
+  if (sessionId) params.append("sessionId", sessionId);
+
+  const response = await fetch(`${API_BASE}/cart?${params.toString()}`);
+  if (!response.ok) throw new Error("Failed to load cart");
+  return response.json();
+}
+
+// --- UPDATE QUANTITY (PUT /cart/update/{id}?quantity=5) ---
+async function updateCartItemQuantity(id, newQty) {
+  const { customerId, sessionId } = getUserOrSession();
+
+  // build query params
+  const params = new URLSearchParams();
+  params.append("quantity", newQty);
+  if (customerId) params.append("customerId", customerId);
+  if (sessionId) params.append("sessionId", sessionId);
+
+  try {
+    const response = await fetch(`${API_BASE}/cart/update/${id}?${params.toString()}`, {
+      method: "PUT"
+    });
+
+    if (!response.ok) {
+      const text = await response.text();
+      console.error("❌ Failed to update cart:", text);
+      throw new Error("Failed to update quantity");
+    } else {
+      console.log(`✅ Cart item ${id} updated successfully`);
+    }
+  } catch (error) {
+    console.error("⚠️ Network or fetch error:", error);
+  }
+}
+
+
+// --- REMOVE ITEM (DELETE /cart/remove/{id}) ---
+async function removeCartItem(id) {
+  const response = await fetch(`${API_BASE}/cart/remove/${id}`, { method: "DELETE" });
+  if (!response.ok) throw new Error("Failed to remove item");
+  console.log(`🗑️ Removed item ${id} from cart`);
+}
+
+// --- CLEAR CART (DELETE /cart/clear) ---
+async function clearCart() {
+  const { customerId, sessionId } = getUserOrSession();
+  const params = new URLSearchParams();
+  if (customerId) params.append("customerId", customerId);
+  if (sessionId) params.append("sessionId", sessionId);
+
+  const response = await fetch(`${API_BASE}/cart/clear?${params.toString()}`, { method: "DELETE" });
+  if (!response.ok) throw new Error("Failed to clear cart");
+  console.log("🧹 Cart cleared successfully");
+}
+
+  
+    // --- RENDER CART ---
+    async function renderCart() {
+      try {
+        const cartItems = await fetchCartItems();
+        const cartContainer = document.getElementById("cartItems");
+        const subtotalEl = document.getElementById("subtotalAmount");
+        const totalAmountEl = document.getElementById("totalAmount");
+  
+        cartContainer.innerHTML = "";
+        let subtotal = 0;
+  
+        cartItems.forEach((item, index) => {
+          const price = parseFloat(item.price) || 0;
+          const quantity = item.quantity || 1;
+          const itemTotal = price * quantity;
+          subtotal += itemTotal;
+  
+          const colDiv = document.createElement("div");
+          colDiv.className = "col-lg-6 col-md-6 col-12 mb-3";
+          colDiv.innerHTML = `
+            <div class="card cart-item h-100">
+              <div class="card-body">
+                <div class="row align-items-center">
+                  <div class="col-4">
+                    <img src="${item.imageUrl || 'placeholder.png'}" alt="${item.productName}" class="img-fluid rounded">
+                  </div>
+                  <div class="col-8">
+                    <h5 class="card-title mb-1">${item.productName}</h5>
+                    <p class="text-muted mb-2">Rs ${price.toFixed(2)} / kg</p>
+                    <div class="d-flex align-items-center justify-content-between">
+                      <div class="d-flex align-items-center">
+                        <button class="btn btn-outline-secondary btn-sm me-2" onclick="changeQuantity(${item.id}, ${quantity - 1})">-</button>
+                        <input type="number" class="form-control text-center" style="width: 60px;" value="${quantity}" min="1" onchange="changeQuantity(${item.id}, this.value)">
+                        <button class="btn btn-outline-secondary btn-sm ms-2" onclick="changeQuantity(${item.id}, ${quantity + 1})">+</button>
+                      </div>
+                      <div class="text-end">
+                        <div class="fw-bold mb-1">Rs ${itemTotal.toFixed(2)}</div>
+                        <button class="btn btn-danger btn-sm" onclick="deleteItem(${item.id})">
+                          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <polyline points="3 6 5 6 21 6"></polyline>
+                            <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+                            <path d="M10 11v6"></path>
+                            <path d="M14 11v6"></path>
+                            <path d="M9 6V4a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"></path>
+                          </svg>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>`;
+          cartContainer.appendChild(colDiv);
+        });
+  
+        updatePriceSummary(subtotal);
+  
+        if (cartItems.length === 0) {
+          cartContainer.innerHTML = `
+            <div class="col-12 text-center py-5">
+              <h5 class="text-muted">Your cart is empty</h5>
+              <a href="products.html" class="btn btn-primary">Continue Shopping</a>
+            </div>`;
+        }
+      } catch (err) {
+        console.error("Error rendering cart:", err);
+      }
+    }
+  
+    // --- DISCOUNT + TOTAL CALC ---
+    function updatePriceSummary(subtotal) {
+      const subtotalEl = document.getElementById("subtotalAmount");
+      const discountRowEl = document.getElementById("discountRow");
+      const discountAmountEl = document.getElementById("discountAmount");
+      const totalAmountEl = document.getElementById("totalAmount");
+  
+      subtotalEl.textContent = `Rs ${subtotal.toFixed(2)}`;
+      let discountValue = 0;
+      let finalTotal = subtotal;
+  
+      if (appliedDiscount && subtotal >= appliedDiscount.minAmount) {
+        if (appliedDiscount.type === 'percentage') {
+          discountValue = (subtotal * appliedDiscount.value) / 100;
+        } else if (appliedDiscount.type === 'fixed') {
+          discountValue = appliedDiscount.value;
+        }
+        finalTotal = subtotal - discountValue;
+        discountRowEl.style.display = 'flex';
+        discountAmountEl.textContent = `-Rs ${discountValue.toFixed(2)}`;
+      } else {
+        discountRowEl.style.display = 'none';
+        appliedDiscount = null;
+        document.getElementById('discountInfo').innerHTML = '';
+      }
+      totalAmountEl.textContent = `Rs ${finalTotal.toFixed(2)}`;
+    }
+  
+    // --- CART OPERATIONS ---
+    async function changeQuantity(id, newQty) {
+      if (newQty < 1) return;
+      await updateCartItemQuantity(id, newQty);
+      renderCart();
+    }
+  
+    async function deleteItem(id) {
+      const confirmDelete = confirm("Remove this item?");
+      if (!confirmDelete) return;
+      await removeCartItem(id);
+      renderCart();
+    }
+  
+    // --- DISCOUNT APPLY ---
+    function applyDiscount() {
+      const discountCode = document.getElementById('discountCode').value.trim().toUpperCase();
+      const discountError = document.getElementById('discountError');
+      const discountInfo = document.getElementById('discountInfo');
+  
+      discountError.textContent = '';
+      discountInfo.innerHTML = '';
+  
+      const discount = discountCodes[discountCode];
+      if (!discount) {
+        discountError.textContent = 'Invalid discount code';
+        return;
+      }
+      appliedDiscount = { ...discount, code: discountCode };
+      discountInfo.innerHTML = `<small class="discount-applied">✓ ${discount.description} applied!</small>`;
+      renderCart();
+    }
+  
+   // --- CHECKOUT ---
+async function proceedToCheckout() {
+  // 🧩 Step 1: Retrieve logged-in user (from either storage)
+  let user = JSON.parse(localStorage.getItem("currentUser"));
+  if (!user) {
+    user = JSON.parse(sessionStorage.getItem("customerData"));
+  }
+
+  // 🧩 Step 2: Validate login
+  if (!user || !user.email) {
+    alert("Please log in to proceed.");
+    window.location.href = "login.html";
+    return;
+  }
+
+  // 🧩 Step 3: Debug info
+  console.log("✅ Proceeding to checkout for:", user.fullName || user.email);
+
+  try {
+    // 🧩 Step 4: Clear backend cart after checkout
+    //await clearCart();
+
+    // 🧩 Step 5: Store any active discount for the next page
+    localStorage.setItem("appliedDiscount", JSON.stringify(appliedDiscount || {}));
+
+    // 🧩 Step 6: Redirect to order summary page
+    window.location.href = "order-summary.html";
+  } catch (err) {
+    console.error("⚠️ Error during checkout:", err);
+    alert("Something went wrong while checking out. Please try again.");
+  }
+}
+
+  
+    document.getElementById("applyDiscountBtn").addEventListener("click", applyDiscount);
+    document.getElementById("placeOrderBtn").addEventListener("click", proceedToCheckout);
+  
+    document.addEventListener("DOMContentLoaded", renderCart);
+  </script>
+  
+
+</body>
+</html>

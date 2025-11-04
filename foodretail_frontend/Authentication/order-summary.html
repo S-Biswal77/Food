@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Order Summary</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+  <style>
+    .address-card { cursor: pointer; }
+    .address-selected { border: 2px solid #0d6efd; }
+    .line-total { font-weight: 600; }
+    .item-img { width: 70px; height: 70px; object-fit: cover; }
+    .small-muted { color: #6c757d; font-size: .9rem; }
+  </style>
+</head>
+<body>
+  <div class="container py-4">
+    <h3 class="mb-4">Order Summary</h3>
+
+    <!-- Address section -->
+    <div class="mb-3">
+      <div class="d-flex justify-content-between align-items-center">
+        <h5 class="mb-0">Delivery Address</h5>
+        <button id="changeAddressBtn" class="btn btn-link">Change</button>
+      </div>
+
+      <div id="selectedAddress" class="card p-3 mt-2">
+        <!-- selected address will render here -->
+      </div>
+    </div>
+
+    <!-- Items list -->
+    <div id="itemsList" class="mb-3"></div>
+
+    <!-- Price summary -->
+    <div class="bg-light p-3 rounded mb-4">
+      <div class="d-flex justify-content-between mb-2">
+        <span>Subtotal</span>
+        <span id="summarySubtotal">Rs 0.00</span>
+      </div>
+      <div id="summaryDiscountRow" class="d-flex justify-content-between mb-2" style="display:none">
+        <span class="text-success">Discount</span>
+        <span id="summaryDiscountAmount" class="text-success">-Rs 0.00</span>
+      </div>
+      <hr>
+      <div class="d-flex justify-content-between fw-bold">
+        <span>Total</span>
+        <span id="summaryTotal">Rs 0.00</span>
+      </div>
+    </div>
+
+    <div class="d-grid">
+      <button id="finalPlaceOrderBtn" class="btn btn-primary btn-lg">Place Order</button>
+    </div>
+  </div>
+
+  <!-- Address modal -->
+  <div class="modal fade" id="addressesModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title">Select Delivery Address</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <div id="addressesContainer" class="row gy-2 mb-3"></div>
+          <hr>
+          <h6>Add New Address</h6>
+          <form id="addAddressForm">
+            <div class="mb-2">
+              <input required class="form-control" id="addrName" placeholder="Name / Receiver" />
+            </div>
+            <div class="mb-2">
+              <textarea required class="form-control" id="addrText" rows="3" placeholder="Full address, landmark, city - pincode"></textarea>
+            </div>
+            <div class="d-flex gap-2">
+              <button class="btn btn-outline-primary" type="submit">Add address</button>
+              <button class="btn btn-secondary" type="button" data-bs-dismiss="modal">Close</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const API_BASE = "http://localhost:8080/api";
+  
+    // -------------------------
+    // Storage / session helpers
+    // -------------------------
+    function debugStorageSnapshot() {
+      console.log("🔎 storage snapshot:",
+        {
+          local_currentUser: localStorage.getItem("currentUser"),
+          local_customerData: localStorage.getItem("customerData"),
+          session_customerData: sessionStorage.getItem("customerData"),
+          session_currentUser: sessionStorage.getItem("currentUser"),
+          guestSessionId: localStorage.getItem("guestSessionId")
+        }
+      );
+    }
+  
+    function getUserOrSession() {
+      // check common keys across your app (sessionStorage or localStorage)
+      let user =
+        JSON.parse(sessionStorage.getItem("customerData") || "null") ||
+        JSON.parse(sessionStorage.getItem("currentUser") || "null") ||
+        JSON.parse(localStorage.getItem("customerData") || "null") ||
+        JSON.parse(localStorage.getItem("currentUser") || "null");
+  
+      if (user && user.id) {
+        console.log("👤 detected logged-in user:", user.email || user.fullName, "id:", user.id);
+        return { customerId: user.id, sessionId: null, user };
+      }
+  
+      // guest fallback: ensure a guestSessionId exists
+      let sessionId = localStorage.getItem("guestSessionId");
+      if (!sessionId) {
+        sessionId = "guest-" + Date.now();
+        localStorage.setItem("guestSessionId", sessionId);
+        console.log("⚠️ created new guest sessionId:", sessionId);
+      } else {
+        console.log("👤 using guest sessionId:", sessionId);
+      }
+  
+      return { customerId: null, sessionId, user: null };
+    }
+  
+    // -------------------------
+    // Address helpers (unchanged logic)
+    // -------------------------
+    function getAddresses() {
+      return JSON.parse(localStorage.getItem("addresses") || "[]");
+    }
+    function saveAddresses(arr) {
+      localStorage.setItem("addresses", JSON.stringify(arr));
+    }
+  
+    let appliedDiscount = JSON.parse(localStorage.getItem("appliedDiscount") || "null");
+    let selectedAddressIndex = parseInt(localStorage.getItem("selectedAddressIndex")) || null;
+  
+    // -------------------------
+    // Fetch cart items from backend (robust + fallback)
+    // -------------------------
+    async function fetchCartItems() {
+      debugStorageSnapshot();
+  
+      const { customerId, sessionId } = getUserOrSession();
+      const params = new URLSearchParams();
+      if (customerId) params.append("customerId", customerId);
+      if (sessionId) params.append("sessionId", sessionId);
+  
+      const url = `${API_BASE}/cart?${params.toString()}`;
+      console.log("➡️ Fetching cart from backend:", url);
+  
+      try {
+        const res = await fetch(url, { cache: "no-store" });
+        if (!res.ok) {
+          console.warn("⚠️ Backend /api/cart returned non-ok:", res.status);
+          // fallback to localStorage cart
+          return fallbackLocalCart();
+        }
+  
+        const data = await res.json();
+        console.log("⬅️ /api/cart returned:", data);
+  
+        // if backend returns an empty list, fall back to localStorage so UI shows something while debugging
+        if (!Array.isArray(data) || data.length === 0) {
+          console.warn("⚠️ Backend cart empty — falling back to localStorage cart for UI rendering.");
+          return fallbackLocalCart();
+        }
+  
+        // Normalize backend items to expected shape (productName, price, quantity, imageUrl, id)
+        return data.map(it => ({
+          id: it.id ?? null,
+          productId: it.productId ?? it.product_id ?? null,
+          productName: it.productName ?? it.product_name ?? it.name ?? "Unknown",
+          price: Number(it.price ?? it.unitPrice ?? 0),
+          quantity: Number(it.quantity ?? it.qty ?? 1),
+          imageUrl: it.imageUrl ?? it.image_url ?? it.img ?? null,
+          categoryName: it.categoryName ?? it.category_name ?? null
+        }));
+      } catch (err) {
+        console.error("❌ Error fetching /api/cart:", err);
+        return fallbackLocalCart();
+      }
+    }
+  
+    function fallbackLocalCart() {
+      // Use your legacy localStorage 'cart' shape (keeps UI working during migration)
+      const local = JSON.parse(localStorage.getItem("cart") || "[]");
+      console.log("🔁 Using fallback localStorage cart with length:", local.length);
+      return local.map(item => ({
+        id: item.id ?? null,
+        productId: item.productId ?? item.product_id ?? null,
+        productName: item.name || item.productName || "Unknown",
+        price: (typeof item.price === "string")
+          ? parseFloat(item.price.replace(/[^\d.]/g, "")) || 0
+          : Number(item.price || 0),
+        quantity: Number(item.quantity || 1),
+        imageUrl: item.image || item.img || item.imageUrl || null,
+        categoryName: item.category || item.categoryName || null
+      }));
+    }
+  
+    // -------------------------
+    // Render Items & Totals
+    // -------------------------
+    async function renderItems() {
+      const container = document.getElementById("itemsList");
+      if (!container) {
+        console.error("DOM missing #itemsList element");
+        return;
+      }
+      container.innerHTML = "";
+      let subtotal = 0;
+  
+      const items = await fetchCartItems();
+  
+      if (!items || items.length === 0) {
+        container.innerHTML = `
+          <div class="text-center py-5">
+            <h5 class="text-muted">Your cart is empty</h5>
+            <a href="products.html" class="btn btn-primary">Continue Shopping</a>
+          </div>`;
+        document.getElementById("summarySubtotal").textContent = "Rs 0.00";
+        document.getElementById("summaryTotal").textContent = "Rs 0.00";
+        return;
+      }
+  
+      items.forEach(item => {
+        const itemTotal = (Number(item.price) || 0) * (Number(item.quantity) || 1);
+        subtotal += itemTotal;
+  
+        const div = document.createElement("div");
+        div.className = "card mb-2";
+        div.innerHTML = `
+          <div class="card-body d-flex align-items-center gap-3">
+            <img class="item-img rounded" src="${escapeHtml(item.imageUrl || 'placeholder.png')}" alt="${escapeHtml(item.productName)}" style="width:80px;height:60px;object-fit:cover" />
+            <div class="flex-grow-1">
+              <div class="fw-bold">${escapeHtml(item.productName)}</div>
+              <div class="small-muted">Rs ${Number(item.price).toFixed(2)} / unit</div>
+              <div class="mt-1 small">Qty: ${Number(item.quantity)}</div>
+            </div>
+            <div class="text-end">
+              <div class="line-total">Rs ${itemTotal.toFixed(2)}</div>
+            </div>
+          </div>`;
+        container.appendChild(div);
+      });
+  
+      // compute discount and total display
+      let discountValue = 0;
+      let finalTotal = subtotal;
+      if (appliedDiscount && subtotal >= (appliedDiscount.minAmount || 0)) {
+        if (appliedDiscount.type === "percentage") discountValue = (subtotal * appliedDiscount.value) / 100;
+        else if (appliedDiscount.type === "fixed") discountValue = appliedDiscount.value;
+        finalTotal = subtotal - discountValue;
+        const dr = document.getElementById("summaryDiscountRow");
+        if (dr) dr.style.display = "flex";
+        const dam = document.getElementById("summaryDiscountAmount");
+        if (dam) dam.textContent = `-Rs ${discountValue.toFixed(2)}`;
+      } else {
+        const dr = document.getElementById("summaryDiscountRow");
+        if (dr) dr.style.display = "none";
+      }
+  
+      const subEl = document.getElementById("summarySubtotal");
+      const totEl = document.getElementById("summaryTotal");
+      if (subEl) subEl.textContent = `Rs ${subtotal.toFixed(2)}`;
+      if (totEl) totEl.textContent = `Rs ${finalTotal.toFixed(2)}`;
+    }
+  
+    // -------------------------
+    // Address UI (unchanged behavior)
+    // -------------------------
+    function renderSelectedAddress() {
+      const sel = document.getElementById("selectedAddress");
+      if (!sel) { console.warn("#selectedAddress not found"); return; }
+  
+      const persisted = JSON.parse(localStorage.getItem("selectedAddress") || "null");
+      const { user } = getUserOrSession();
+      if (persisted) {
+        sel.innerHTML = `<div><strong>${escapeHtml(persisted.name || '')}</strong></div><div class="small-muted">${escapeHtml(persisted.text || '')}</div>`;
+        return;
+      }
+  
+      const addrs = getAddresses();
+      if (addrs.length === 0) {
+        if (user && user.address) {
+          sel.innerHTML = `<div><strong>${escapeHtml(user.fullName || user.email || '')}</strong></div><div class="small-muted">${escapeHtml(user.address)}</div>`;
+        } else {
+          sel.innerHTML = `<div class="text-muted">No address selected. Click "Change" to add/select address.</div>`;
+        }
+        return;
+      }
+  
+      if (selectedAddressIndex === null) selectedAddressIndex = 0;
+      const a = addrs[selectedAddressIndex];
+      if (!a) { sel.innerHTML = `<div class="text-muted">No address selected.</div>`; return; }
+  
+      sel.innerHTML = `<div><strong>${escapeHtml(a.name)}</strong></div><div class="small-muted">${escapeHtml(a.text)}</div>`;
+    }
+  
+    function openAddressesModal() {
+      renderAddressesContainer();
+      const modal = new bootstrap.Modal(document.getElementById("addressesModal"));
+      modal.show();
+    }
+  
+    function renderAddressesContainer() {
+      const container = document.getElementById("addressesContainer");
+      if (!container) return;
+      container.innerHTML = "";
+      const addresses = getAddresses();
+      if (addresses.length === 0) {
+        container.innerHTML = `<div class="col-12 text-muted">No saved addresses. Add a new one below.</div>`;
+        return;
+      }
+      addresses.forEach((addr, idx) => {
+        const col = document.createElement("div");
+        col.className = "col-12";
+        col.innerHTML = `
+          <div class="card address-card p-2 ${idx === selectedAddressIndex ? 'address-selected' : ''}" data-idx="${idx}">
+            <div><strong>${escapeHtml(addr.name)}</strong></div>
+            <div class="small-muted">${escapeHtml(addr.text)}</div>
+            <div class="mt-2 text-end"><button class="btn btn-sm btn-outline-primary select-address-btn" data-idx="${idx}">Deliver to this address</button></div>
+          </div>`;
+        container.appendChild(col);
+      });
+  
+      container.querySelectorAll(".select-address-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const idx = parseInt(btn.dataset.idx);
+          selectedAddressIndex = idx;
+          localStorage.setItem("selectedAddressIndex", selectedAddressIndex);
+          const addrs = getAddresses();
+          localStorage.setItem("selectedAddress", JSON.stringify(addrs[selectedAddressIndex] || null));
+          renderSelectedAddress();
+          const modalEl = document.getElementById("addressesModal");
+          const modal = bootstrap.Modal.getInstance(modalEl);
+          if (modal) modal.hide();
+        });
+      });
+    }
+  
+    // Add address form handler (unchanged)
+    const addAddressForm = document.getElementById("addAddressForm");
+    if (addAddressForm) {
+      addAddressForm.addEventListener("submit", function(e) {
+        e.preventDefault();
+        const name = document.getElementById("addrName").value.trim();
+        const text = document.getElementById("addrText").value.trim();
+        if (!name || !text) return;
+        const addrs = getAddresses();
+        addrs.push({ name, text });
+        saveAddresses(addrs);
+        selectedAddressIndex = addrs.length - 1;
+        localStorage.setItem("selectedAddressIndex", selectedAddressIndex);
+        localStorage.setItem("selectedAddress", JSON.stringify(addrs[selectedAddressIndex]));
+        renderSelectedAddress();
+        renderAddressesContainer();
+        document.getElementById("addrName").value = "";
+        document.getElementById("addrText").value = "";
+      });
+    }
+  
+    // -------------------------
+    // Final place order: Save pending order and redirect to payment (cart not cleared yet)
+const finalBtn = document.getElementById("finalPlaceOrderBtn");
+if (finalBtn) {
+  finalBtn.addEventListener("click", async function() {
+    const { customerId, sessionId } = getUserOrSession();
+    if (!customerId && !sessionId) {
+      alert("Please log in to place your order.");
+      window.location.href = "login.html";
+      return;
+    }
+
+    try {
+      const params = new URLSearchParams();
+      if (customerId) params.append("customerId", customerId);
+      if (sessionId) params.append("sessionId", sessionId);
+
+      console.log("🛒 Fetching cart for pending order...");
+      const cartRes = await fetch(`${API_BASE}/cart?${params.toString()}`);
+      const cartItems = await cartRes.json();
+
+      if (!cartItems || cartItems.length === 0) {
+        alert("Your cart is empty. Please add items before placing an order.");
+        return;
+      }
+
+      // compute totals
+      let subtotal = 0;
+      cartItems.forEach(item => subtotal += (item.price || 0) * (item.quantity || 1));
+      let discountValue = 0;
+      if (appliedDiscount && subtotal >= (appliedDiscount.minAmount || 0)) {
+        discountValue = appliedDiscount.type === "percentage"
+          ? (subtotal * appliedDiscount.value) / 100
+          : appliedDiscount.value;
+      }
+      const finalTotal = subtotal - discountValue;
+
+      // address
+      const user = JSON.parse(sessionStorage.getItem("customerData") || localStorage.getItem("currentUser"));
+      const selectedAddress = JSON.parse(localStorage.getItem("selectedAddress")) || {
+        name: user?.fullName || "Customer",
+        text: user?.address || "No address provided"
+      };
+
+      // pending order
+      const pendingOrder = {
+        userId: customerId || "guest",
+        cartItems,
+        subtotal,
+        discount: discountValue,
+        finalTotal,
+        address: selectedAddress,
+        status: "PENDING",
+        date: new Date().toISOString()
+      };
+
+      localStorage.setItem("pendingOrder", JSON.stringify(pendingOrder));
+      console.log("💾 Pending order saved:", pendingOrder);
+
+      window.location.href = "payment.html";
+    } catch (err) {
+      console.error("❌ Checkout failed:", err);
+      alert("Error placing order. Try again.");
+    }
+  });
+}
+
+  
+    // change address button
+    const changeBtn = document.getElementById("changeAddressBtn");
+    if (changeBtn) changeBtn.addEventListener("click", openAddressesModal);
+  
+    // -------------------------
+    // Init
+    // -------------------------
+    (function init() {
+      // helpful log to debug what keys exist
+      debugStorageSnapshot();
+      renderSelectedAddress();
+      renderItems();
+    })();
+  
+    // -------------------------
+    // Small helper to avoid XSS when rendering user content
+    // -------------------------
+    function escapeHtml(str) {
+      if (!str && str !== 0) return "";
+      return String(str)
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;")
+        .replaceAll("'", "&#39;");
+    }
+  </script>
+  
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>

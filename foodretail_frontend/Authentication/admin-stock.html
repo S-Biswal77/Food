@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Manage Stock - Food Retail</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+  <style>
+    .stock-badge {
+      font-size: 0.9rem;
+      padding: 0.4em 0.6em;
+    }
+    .product-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0.8rem 1rem;
+      border-bottom: 1px solid #e9ecef;
+      transition: background-color 0.2s;
+    }
+    .product-row:hover {
+      background-color: #f8f9fa;
+    }
+    .product-name {
+      font-weight: 500;
+      flex: 1;
+    }
+    .product-price {
+      color: #6c757d;
+      font-size: 0.9rem;
+      margin-left: 10px;
+    }
+    .stock-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .stock-input {
+      width: 80px !important;
+    }
+    .category-header {
+      background: linear-gradient(135deg, #f8f9fa 0%, #e9ecef 100%);
+    }
+    .low-stock-alert {
+      background-color: #fff3cd;
+      border-left: 4px solid #ffc107;
+      padding: 0.5rem;
+      margin-bottom: 10px;
+      border-radius: 0.25rem;
+    }
+    .out-of-stock-alert {
+      background-color: #f8d7da;
+      border-left: 4px solid #dc3545;
+      padding: 0.5rem;
+      margin-bottom: 10px;
+      border-radius: 0.25rem;
+    }
+    .bulk-actions {
+      background-color: #f8f9fa;
+      padding: 1rem;
+      border-radius: 0.25rem;
+      margin-bottom: 1rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="container my-5">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+      <h2>Manage Product Stock</h2>
+      <div class="d-flex gap-2">
+        <button class="btn btn-outline-info btn-sm" onclick="showStockSummary()">Stock Summary</button>
+        <button class="btn btn-outline-warning btn-sm" onclick="highlowStockItems()">Low Stock Alert</button>
+      </div>
+    </div>
+
+    <!-- Stock Alerts -->
+    <div id="stockAlerts"></div>
+
+    <!-- Bulk Actions -->
+    <div class="bulk-actions">
+      <h5>Bulk Actions</h5>
+      <div class="row">
+        <div class="col-md-4">
+          <label class="form-label">Update all items in category:</label>
+          <select class="form-select form-select-sm" id="bulkCategorySelect">
+            <option value="">Select Category</option>
+          </select>
+        </div>
+        <div class="col-md-3">
+          <label class="form-label">Set stock to:</label>
+          <input type="number" min="0" class="form-control form-control-sm" id="bulkStockValue" placeholder="0">
+        </div>
+        <div class="col-md-2 d-flex align-items-end">
+          <button class="btn btn-warning btn-sm" onclick="applyBulkUpdate()">Apply</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Accordion for categories -->
+    <div class="accordion" id="stockAccordion"></div>
+
+    <div class="mt-4">
+      <a href="admin-dashboard.html" class="btn btn-secondary">Back to Dashboard</a>
+      <button class="btn btn-success ms-2" onclick="exportStockData()">Export Stock Data</button>
+    </div>
+  </div>
+
+<script>
+  // Helpers - FIXED localStorage access
+  function getProducts() {
+    try {
+      const products = JSON.parse(localStorage.getItem("products") || "[]");
+      console.log("Raw products from localStorage:", products);
+      return products;
+    } catch (e) {
+      console.error("Error parsing products:", e);
+      return [];
+    }
+  }
+
+  function saveProducts(products) {
+    try {
+      localStorage.setItem("products", JSON.stringify(products));
+      console.log("Products saved:", products);
+    } catch (e) {
+      console.error("Error saving products:", e);
+    }
+  }
+
+  function getCategories() {
+    try {
+      const categories = JSON.parse(localStorage.getItem("categories") || "[]");
+      console.log("Raw categories from localStorage:", categories);
+      return categories;
+    } catch (e) {
+      console.error("Error parsing categories:", e);
+      return [];
+    }
+  }
+
+  // FIXED: Handle categoryId to category name mapping
+  function findProductsForCategory(products, categoryName, categories) {
+    console.log(`Looking for products in category: "${categoryName}"`);
+    
+    // First, find the category ID for this category name
+    const category = categories.find(cat => {
+      const catName = cat.name || cat;
+      return String(catName).trim().toLowerCase() === String(categoryName).trim().toLowerCase();
+    });
+    
+    const categoryId = category ? category.id : null;
+    console.log(`Category "${categoryName}" has ID: ${categoryId}`);
+    
+    const matchingProducts = products.filter(product => {
+      if (!product) {
+        console.log(`Invalid product:`, product);
+        return false;
+      }
+      
+      // Check if product has categoryId (new format)
+      if (product.categoryId) {
+        const matches = product.categoryId === categoryId;
+        console.log(`Product "${product.name}" categoryId: ${product.categoryId} ${matches ? '✓' : '✗'} matches ${categoryId}`);
+        return matches;
+      }
+      
+      // Fallback: Check if product has direct category name (old format)
+      if (product.category) {
+        const productCat = String(product.category).trim();
+        const targetCat = String(categoryName).trim();
+        
+        // Try exact match first
+        if (productCat === targetCat) {
+          console.log(`Direct category match: "${product.name}" → "${productCat}"`);
+          return true;
+        }
+        
+        // Try case-insensitive match
+        if (productCat.toLowerCase() === targetCat.toLowerCase()) {
+          console.log(`Case-insensitive match: "${product.name}" → "${productCat}"`);
+          return true;
+        }
+      }
+      
+      console.log(`No match: "${product.name}" (categoryId: ${product.categoryId}, category: ${product.category})`);
+      return false;
+    });
+    
+    console.log(`Found ${matchingProducts.length} products for category "${categoryName}":`, matchingProducts.map(p => p.name));
+    return matchingProducts;
+  }
+
+  // Show stock alerts
+  function showStockAlerts() {
+    const products = getProducts();
+    const alertsDiv = document.getElementById("stockAlerts");
+    
+    const outOfStock = products.filter(p => !p.stock || p.stock <= 0);
+    const lowStock = products.filter(p => p.stock > 0 && p.stock < 10);
+    
+    let alertHTML = "";
+    
+    if (outOfStock.length > 0) {
+      alertHTML += `
+        <div class="out-of-stock-alert">
+          <strong>⚠️ Out of Stock (${outOfStock.length} items):</strong> 
+          ${outOfStock.map(p => p.name).join(", ")}
+        </div>
+      `;
+    }
+    
+    if (lowStock.length > 0) {
+      alertHTML += `
+        <div class="low-stock-alert">
+          <strong>⚠️ Low Stock (${lowStock.length} items):</strong> 
+          ${lowStock.map(p => `${p.name} (${p.stock})`).join(", ")}
+        </div>
+      `;
+    }
+    
+    alertsDiv.innerHTML = alertHTML;
+  }
+
+  // Populate bulk category dropdown
+  function populateBulkCategories() {
+    const categories = getCategories();
+    const select = document.getElementById("bulkCategorySelect");
+    
+    select.innerHTML = '<option value="">Select Category</option>';
+    categories.forEach(cat => {
+      const categoryName = cat.name || cat; // Handle both {name: "..."} and "..." formats
+      select.innerHTML += `<option value="${categoryName}">${categoryName}</option>`;
+    });
+  }
+
+  // MAIN RENDER FUNCTION - COMPLETELY REWRITTEN
+  function renderStockPage() {
+    console.log("=== RENDERING STOCK PAGE ===");
+    
+    const products = getProducts();
+    const categories = getCategories();
+    
+    console.log("Products loaded:", products.length);
+    console.log("Categories loaded:", categories.length);
+    
+    const accordion = document.getElementById("stockAccordion");
+    accordion.innerHTML = "";
+
+    if (categories.length === 0) {
+      accordion.innerHTML = `<p class="text-muted">No categories defined yet. <a href="admin-categories.html">Manage Categories</a></p>`;
+      return;
+    }
+
+    // Process each category
+    categories.forEach((categoryItem, index) => {
+      // Handle both {name: "..."} and "..." category formats
+      const categoryName = categoryItem.name || categoryItem;
+      console.log(`Processing category ${index}: "${categoryName}" (ID: ${categoryItem.id})`);
+      
+      const catId = "collapse" + index;
+      const catProducts = findProductsForCategory(products, categoryName, categories);
+
+      const card = document.createElement("div");
+      card.className = "accordion-item";
+      card.innerHTML = `
+        <h2 class="accordion-header" id="heading${index}">
+          <button class="accordion-button ${index > 0 ? 'collapsed' : ''} category-header" type="button" 
+                  data-bs-toggle="collapse" data-bs-target="#${catId}" 
+                  aria-expanded="${index === 0 ? 'true' : 'false'}" aria-controls="${catId}">
+            ${categoryName} 
+            <span class="badge bg-secondary ms-2">${catProducts.length} products</span>
+          </button>
+        </h2>
+        <div id="${catId}" class="accordion-collapse collapse ${index === 0 ? 'show' : ''}" 
+             aria-labelledby="heading${index}" data-bs-parent="#stockAccordion">
+          <div class="accordion-body p-0">
+            ${catProducts.length > 0 
+              ? catProducts.map(prod => renderProductRow(prod)).join("")
+              : `<div class="p-3 text-muted">
+                   No products in this category. <a href="admin-products.html">Add Products</a>
+                   <br><small class="text-info">Looking for products with categoryId: "${categoryItem.id}" or category: "${categoryName}"</small>
+                 </div>`}
+          </div>
+        </div>
+      `;
+      accordion.appendChild(card);
+    });
+
+    attachUpdateListeners();
+    showStockAlerts();
+    populateBulkCategories();
+    
+    console.log("=== RENDER COMPLETE ===");
+  }
+
+  // Single product row
+  function renderProductRow(prod) {
+    let stockClass = "bg-success";
+    let stockText = "In Stock";
+    
+    if (!prod.stock || prod.stock <= 0) {
+      stockClass = "bg-danger";
+      stockText = "Out of Stock";
+    } else if (prod.stock < 10) {
+      stockClass = "bg-warning text-dark";
+      stockText = "Low Stock";
+    }
+
+    return `
+      <div class="product-row" id="product-${prod.id}">
+        <div class="product-name">
+          ${prod.name}
+          <span class="product-price">₹${prod.price || 0}</span>
+        </div>
+        <div>
+          <span class="badge ${stockClass} stock-badge" title="${stockText}">${prod.stock || 0}</span>
+        </div>
+        <div class="stock-controls">
+          <button class="btn btn-sm btn-outline-secondary" onclick="adjustStock('${prod.id}', -1)" title="Decrease">-</button>
+          <input type="number" min="0" class="form-control form-control-sm stock-input" 
+                 value="${prod.stock || 0}" data-id="${prod.id}" onkeypress="handleEnterKey(event, '${prod.id}')">
+          <button class="btn btn-sm btn-outline-secondary" onclick="adjustStock('${prod.id}', 1)" title="Increase">+</button>
+          <button class="btn btn-sm btn-primary update-stock-btn" data-id="${prod.id}">Set</button>
+        </div>
+      </div>
+    `;
+  }
+
+  // Handle Enter key press in stock input
+  function handleEnterKey(event, productId) {
+    if (event.key === 'Enter') {
+      updateStockById(productId);
+    }
+  }
+
+  // Adjust stock by amount
+  function adjustStock(productId, amount) {
+    const input = document.querySelector(`.stock-input[data-id="${productId}"]`);
+    const currentValue = parseInt(input.value) || 0;
+    const newValue = Math.max(0, currentValue + amount);
+    input.value = newValue;
+    updateStockById(productId);
+  }
+
+  // Update stock for specific product
+  function updateStockById(productId) {
+    const input = document.querySelector(`.stock-input[data-id="${productId}"]`);
+    const newStock = parseInt(input.value) || 0;
+
+    const products = getProducts();
+    const idx = products.findIndex(p => String(p.id) === String(productId));
+    if (idx > -1) {
+      products[idx].stock = newStock;
+      saveProducts(products);
+      
+      // Update just this product's badge without full re-render
+      updateProductBadge(productId, newStock);
+      showStockAlerts(); // Refresh alerts
+    }
+  }
+
+  // Update just the stock badge for a product
+  function updateProductBadge(productId, stock) {
+    const productRow = document.getElementById(`product-${productId}`);
+    if (!productRow) return;
+    
+    const badge = productRow.querySelector('.stock-badge');
+    if (!badge) return;
+    
+    let stockClass = "bg-success";
+    let stockText = "In Stock";
+    
+    if (!stock || stock <= 0) {
+      stockClass = "bg-danger";
+      stockText = "Out of Stock";
+    } else if (stock < 10) {
+      stockClass = "bg-warning text-dark";
+      stockText = "Low Stock";
+    }
+    
+    badge.className = `badge ${stockClass} stock-badge`;
+    badge.textContent = stock || 0;
+    badge.title = stockText;
+  }
+
+  // Listeners for stock updates
+  function attachUpdateListeners() {
+    document.querySelectorAll(".update-stock-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const id = btn.getAttribute("data-id");
+        updateStockById(id);
+      });
+    });
+  }
+
+  // Bulk update functionality - FIXED for categoryId
+  function applyBulkUpdate() {
+    const categoryName = document.getElementById("bulkCategorySelect").value;
+    const stockValue = parseInt(document.getElementById("bulkStockValue").value);
+    
+    if (!categoryName || isNaN(stockValue)) {
+      alert("Please select a category and enter a valid stock value.");
+      return;
+    }
+    
+    if (confirm(`Set all products in "${categoryName}" to ${stockValue} stock?`)) {
+      const products = getProducts();
+      const categories = getCategories();
+      let updated = 0;
+      
+      // Find the category ID for this category name
+      const category = categories.find(cat => {
+        const catName = cat.name || cat;
+        return String(catName).trim().toLowerCase() === String(categoryName).trim().toLowerCase();
+      });
+      
+      const categoryId = category ? category.id : null;
+      
+      products.forEach(product => {
+        // Check both categoryId (new format) and category (old format)
+        const matches = (product.categoryId === categoryId) || 
+                       (product.category && String(product.category).trim().toLowerCase() === String(categoryName).trim().toLowerCase());
+        
+        if (matches) {
+          product.stock = stockValue;
+          updated++;
+        }
+      });
+      
+      saveProducts(products);
+      renderStockPage();
+      alert(`Updated stock for ${updated} products in "${categoryName}".`);
+    }
+  }
+
+  // Show stock summary
+  function showStockSummary() {
+    const products = getProducts();
+    const totalProducts = products.length;
+    const inStock = products.filter(p => p.stock > 0).length;
+    const outOfStock = products.filter(p => !p.stock || p.stock <= 0).length;
+    const lowStock = products.filter(p => p.stock > 0 && p.stock < 10).length;
+    
+    alert(`Stock Summary:
+Total Products: ${totalProducts}
+In Stock: ${inStock}
+Out of Stock: ${outOfStock}
+Low Stock: ${lowStock}`);
+  }
+
+  // Highlight low stock items
+  function highlowStockItems() {
+    const products = getProducts();
+    const lowStockItems = products.filter(p => p.stock > 0 && p.stock < 10);
+    const outOfStockItems = products.filter(p => !p.stock || p.stock <= 0);
+    
+    if (lowStockItems.length === 0 && outOfStockItems.length === 0) {
+      alert("All items are properly stocked! 🎉");
+      return;
+    }
+    
+    let message = "Stock Alerts:\n\n";
+    
+    if (outOfStockItems.length > 0) {
+      message += `❌ OUT OF STOCK (${outOfStockItems.length}):\n`;
+      outOfStockItems.forEach(item => {
+        message += `• ${item.name}\n`;
+      });
+      message += "\n";
+    }
+    
+    if (lowStockItems.length > 0) {
+      message += `⚠️ LOW STOCK (${lowStockItems.length}):\n`;
+      lowStockItems.forEach(item => {
+        message += `• ${item.name} (${item.stock} left)\n`;
+      });
+    }
+    
+    alert(message);
+  }
+
+  // Export stock data
+  function exportStockData() {
+    const products = getProducts();
+    const stockData = products.map(p => ({
+      name: p.name,
+      category: p.category,
+      price: p.price,
+      stock: p.stock || 0
+    }));
+    
+    const dataStr = JSON.stringify(stockData, null, 2);
+    const dataBlob = new Blob([dataStr], {type:'application/json'});
+    
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(dataBlob);
+    link.download = `stock-data-${new Date().toISOString().split('T')[0]}.json`;
+    link.click();
+  }
+
+  // Init - Load page when DOM is ready
+  document.addEventListener('DOMContentLoaded', function() {
+    console.log("DOM loaded, initializing stock page...");
+    renderStockPage();
+  });
+
+  // Fallback init for older browsers
+  (function init() {
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', renderStockPage);
+    } else {
+      renderStockPage();
+    }
+  })();
+</script>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>

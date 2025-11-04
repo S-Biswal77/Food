@@ -1,0 +1,10 @@
+package com.foodretail.foodretail_backend.repository;
+
+import com.foodretail.foodretail_backend.model.Admin;
+import org.springframework.data.jpa.repository.JpaRepository;
+
+import java.util.Optional;
+
+public interface AdminRepository extends JpaRepository<Admin, Long> {
+    Optional<Admin> findByEmail(String email);
+}

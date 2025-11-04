@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>My Orders - Food Retail</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+  <style>
+    .order-card {
+      transition: all 0.3s ease;
+      border-left: 4px solid #28a745;
+    }
+    .order-card.cancelled {
+      border-left-color: #dc3545;
+      opacity: 0.7;
+    }
+    .search-container {
+      background: #f8f9fa;
+      border-radius: 10px;
+      padding: 20px;
+      margin-bottom: 30px;
+    }
+    .total-price {
+      background: #e9ecef;
+      padding: 10px;
+      border-radius: 5px;
+      font-weight: bold;
+      color: #28a745;
+    }
+    .cancel-btn {
+      transition: all 0.3s ease;
+    }
+    .cancel-btn:hover {
+      transform: translateY(-2px);
+    }
+  </style>
+</head>
+<body>
+  <div class="container my-5">
+    <h2 class="mb-4">My Orders</h2>
+    
+    <!-- Search Bar -->
+    <div class="search-container">
+      <div class="row">
+        <div class="col-md-8">
+          <input type="text" id="searchOrderId" class="form-control" placeholder="Search by Order ID...">
+        </div>
+        <div class="col-md-4">
+          <button class="btn btn-primary w-100" onclick="searchOrders()">Search</button>
+        </div>
+      </div>
+      <button class="btn btn-outline-secondary mt-2" onclick="clearSearch()">Clear Search</button>
+    </div>
+
+    <div id="ordersList"></div>
+    <a href="category.html" class="btn btn-secondary mt-3">Back to Categories</a>
+  </div>
+
+  <!-- Cancel Order Modal -->
+  <div class="modal fade" id="cancelModal" tabindex="-1">
+    <div class="modal-dialog">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title">Cancel Order</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body">
+          <p>Are you sure you want to cancel this order?</p>
+          <p class="text-muted">Order ID: <span id="cancelOrderId"></span></p>
+
+          <!-- Cancellation reason -->
+          <div class="mb-3">
+            <label for="cancelReason" class="form-label">Reason for cancellation</label>
+            <select id="cancelReason" class="form-select">
+              <option value="">-- Select reason --</option>
+              <option value="Ordered by mistake">Ordered by mistake</option>
+              <option value="Found cheaper elsewhere">Found cheaper elsewhere</option>
+              <option value="Delivery taking too long">Delivery taking too long</option>
+              <option value="Changed my mind">Changed my mind</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">No, Keep Order</button>
+          <button type="button" class="btn btn-danger" onclick="confirmCancel()">Yes, Cancel Order</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+  <script>
+    let orders = JSON.parse(localStorage.getItem("orders")) || [];
+    let filteredOrders = [...orders];
+    let orderToCancel = null;
+
+    // Calculate total of an order
+    function calculateOrderTotal(items) {
+      return items.reduce((total, item) => {
+        const quantity = item.quantity || 1;
+        const price = parseFloat(item.price.replace(/[^0-9.]/g, '')) || 0;
+        return total + (price * quantity);
+      }, 0).toFixed(2);
+    }
+
+    // Check if order older than 2 days
+    function isOlderThanTwoDays(orderDate) {
+      if (!orderDate) return false;
+      const now = new Date();
+      const placed = new Date(orderDate);
+      const diff = (now - placed) / (1000 * 60 * 60 * 24);
+      return diff > 2;
+    }
+
+    // Render orders
+    function renderOrders(ordersToRender = filteredOrders) {
+      const ordersList = document.getElementById("ordersList");
+      
+      if (ordersToRender.length === 0) {
+        ordersList.innerHTML = `
+          <div class="text-center py-5">
+            <h4 class="text-muted">No orders found</h4>
+            <p class="text-muted">Your orders will appear here once you place them.</p>
+          </div>
+        `;
+        return;
+      }
+
+      ordersList.innerHTML = "";
+      
+      ordersToRender.forEach(order => {
+        if (!order.items || order.items.length === 0) return;
+
+        const orderTotal = calculateOrderTotal(order.items);
+        const isCancelled = order.status === "Cancelled";
+        const tooOld = isOlderThanTwoDays(order.orderDate);
+
+        const orderDiv = document.createElement("div");
+        orderDiv.classList.add("card", "mb-4", "p-4", "order-card");
+        if (isCancelled) orderDiv.classList.add("cancelled");
+
+        orderDiv.innerHTML = `
+          <div class="row">
+            <div class="col-md-8">
+              <h5 class="mb-3">Order ID: ${order.id}</h5>
+              <p><strong>Address:</strong> ${
+                order.address && typeof order.address === 'object'
+                  ? `${order.address.name}, ${order.address.text}`
+                  : order.address || 'N/A'
+              }</p>
+              <p><strong>Order Date:</strong> ${order.orderDate || 'N/A'}</p>
+              <div class="d-flex align-items-center mb-3">
+                <strong>Status:</strong> 
+                <span class="badge ms-2 ${isCancelled ? 'bg-danger' : order.status === 'Delivered' ? 'bg-success' : 'bg-warning text-dark'}">${order.status}</span>
+              </div>
+              
+              <h6 class="mb-3">Items:</h6>
+              <div class="row">
+                ${order.items.map(item => {
+                  const quantity = item.quantity || 1;
+                  const unitPrice = parseFloat(item.price.replace(/[^0-9.]/g, '')) || 0;
+                  const itemTotal = (unitPrice * quantity).toFixed(2);
+                  
+                  return `
+                    <div class="col-md-6 mb-2">
+                      <div class="border rounded p-3 h-100">
+                        <strong>${item.name}</strong><br>
+                        <small class="text-muted">Quantity: ${quantity}</small><br>
+                        <small class="text-muted">Unit Price: ₹${unitPrice}</small><br>
+                        <strong class="text-primary">Subtotal: ₹${itemTotal}</strong>
+                      </div>
+                    </div>
+                  `;
+                }).join("")}
+              </div>
+            </div>
+            
+            <div class="col-md-4 text-end">
+              <div class="total-price mb-3">
+                <h6 class="mb-1">Order Total</h6>
+                <h4>₹${orderTotal}</h4>
+              </div>
+              
+              ${!isCancelled && order.status && order.status.startsWith("Order Placed") ? 
+                (tooOld 
+                  ? `<p class="text-danger"><strong>Cancellation not allowed (older than 2 days)</strong></p>` 
+                  : `<button class="btn btn-outline-danger cancel-btn" onclick="showCancelModal('${order.id}')">Cancel Order</button>`) 
+                : ''}
+
+              ${isCancelled ? `
+                <div>
+                  <p class="text-muted"><small>This order was cancelled</small></p>
+                  <div class="d-grid gap-2 mt-2">
+                    <button class="btn btn-outline-danger" onclick="deleteOrder('${order.id}')">
+                      Delete Order
+                    </button>
+                  </div>
+                </div>
+              ` : ''}
+            </div>
+          </div>
+        `;
+
+        ordersList.appendChild(orderDiv);
+      });
+    }
+
+    // Show cancel modal
+    function showCancelModal(orderId) {
+      orderToCancel = orderId;
+      document.getElementById('cancelOrderId').textContent = orderId;
+      document.getElementById('cancelReason').value = "";
+      const modal = new bootstrap.Modal(document.getElementById('cancelModal'));
+      modal.show();
+    }
+
+    // Confirm cancel (restore stock)
+    function confirmCancel() {
+      const reason = document.getElementById('cancelReason').value;
+      if (!reason) {
+        alert("Please select a reason for cancellation.");
+        return;
+      }
+      if (!orderToCancel) return;
+
+      let ordersData = JSON.parse(localStorage.getItem("orders")) || [];
+      let products = JSON.parse(localStorage.getItem("products")) || [];
+
+      ordersData = ordersData.map(order => {
+        if (String(order.id) == String(orderToCancel) && order.status.startsWith("Order Placed")) {
+          // Restore stock for each item
+          order.items.forEach(item => {
+            const product = products.find(p => p.name === item.name);
+            if (product) {
+              product.stock = (product.stock || 0) + (item.quantity || 1);
+            }
+          });
+          return { ...order, status: 'Cancelled', cancelReason: reason };
+        }
+        return order;
+      });
+
+      localStorage.setItem('orders', JSON.stringify(ordersData));
+      localStorage.setItem('products', JSON.stringify(products));
+
+      orders = [...ordersData];
+      filteredOrders = [...ordersData];
+      renderOrders();
+
+      const modal = bootstrap.Modal.getInstance(document.getElementById('cancelModal'));
+      if (modal) modal.hide();
+
+      orderToCancel = null;
+      showToast('Order cancelled and stock restored!', 'success');
+    }
+
+    // Delete cancelled order
+    function deleteOrder(orderId) {
+      const proceed = confirm("Permanently delete this order? This action cannot be undone.");
+      if (!proceed) return;
+
+      orders = (JSON.parse(localStorage.getItem("orders")) || []).filter(o => String(o.id) !== String(orderId));
+      localStorage.setItem('orders', JSON.stringify(orders));
+      
+      filteredOrders = [...orders];
+      renderOrders();
+
+      showToast('Order deleted permanently', 'success');
+    }
+
+    // Search
+    function searchOrders() {
+      const searchTerm = document.getElementById('searchOrderId').value.trim();
+      if (searchTerm === '') {
+        filteredOrders = [...orders];
+      } else {
+        filteredOrders = orders.filter(order => order.id.toString().includes(searchTerm));
+      }
+      renderOrders();
+    }
+
+    function clearSearch() {
+      document.getElementById('searchOrderId').value = '';
+      filteredOrders = [...orders];
+      renderOrders();
+    }
+
+    document.getElementById('searchOrderId').addEventListener('keypress', function(e) {
+      if (e.key === 'Enter') searchOrders();
+    });
+
+    // Toast
+    function showToast(message, type = 'info') {
+      const toast = document.createElement('div');
+      toast.className = `alert alert-${type === 'success' ? 'success' : 'info'} position-fixed`;
+      toast.style.cssText = 'top: 20px; right: 20px; z-index: 9999; min-width: 300px;';
+      toast.innerHTML = `
+        ${message}
+        <button type="button" class="btn-close ms-2" onclick="this.parentElement.remove()"></button>
+      `;
+      document.body.appendChild(toast);
+      setTimeout(() => { if (toast.parentElement) toast.remove(); }, 3000);
+    }
+
+    // Init
+    renderOrders();
+  </script>
+</body>
+</html>

@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Manage Categories - Food Retail Admin</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+  <style>
+    .category-card {
+      transition: transform 0.2s;
+    }
+    .category-card:hover {
+      transform: translateY(-5px);
+      box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+    }
+    .category-image {
+      height: 150px;
+      object-fit: cover;
+      background-color: #f8f9fa;
+    }
+
+    .modal-content {
+  border-radius: 12px;
+}
+.modal-footer .btn-primary {
+  background-color: #0d6efd;
+  border-color: #0d6efd;
+}
+
+    #loadingScreen {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background: rgba(255,255,255,0.95);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 9999;
+    }
+    #mainContent {
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <!-- Loading Screen -->
+  <div id="loadingScreen">
+    <div class="text-center">
+      <div class="spinner-border text-primary mb-3" style="width: 3rem; height: 3rem;"></div>
+      <h5>Verifying Admin Access...</h5>
+    </div>
+  </div>
+
+  <!-- Main Content -->
+  <div id="mainContent">
+    <div class="container my-5">
+      <div class="d-flex justify-content-between align-items-center mb-4">
+        <h2>Manage Categories</h2>
+        <div>
+          <span class="me-3">Welcome, <strong id="adminName">Admin</strong></span>
+          <button onclick="logout()" class="btn btn-outline-danger btn-sm">Logout</button>
+          <a href="admin-dashboard.html" class="btn btn-secondary">Back to Dashboard</a>
+        </div>
+      </div>
+
+      <!-- Alert Container -->
+      <div id="alertContainer"></div>
+
+      <!-- Search Bar -->
+      <div class="mb-4">
+        <input type="text" id="searchCategory" class="form-control" placeholder="Search categories...">
+      </div>
+
+      <!-- Add New Category -->
+      <form id="addCategoryForm" class="row g-3 mb-4">
+        <div class="col-md-5">
+          <input type="text" id="categoryName" class="form-control" placeholder="Enter category name" required>
+        </div>
+        <div class="col-md-5">
+          <input type="text" id="categoryImage" class="form-control" placeholder="Enter image URL" required>
+        </div>
+        <div class="col-md-2">
+          <button type="submit" class="btn btn-success w-100">Add Category</button>
+        </div>
+      </form>
+
+      <!-- Categories List -->
+      <div id="categoriesList" class="row"></div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+  <script>
+    const API_BASE = "http://localhost:8080/api/admin";
+
+    // 🔹 Show alert messages
+    function showAlert(message, type = 'danger') {
+      const alertDiv = document.getElementById('alertContainer');
+      alertDiv.innerHTML = `
+        <div class="alert alert-${type} alert-dismissible fade show" role="alert">
+          ${message}
+          <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+        </div>
+      `;
+      setTimeout(() => {
+        alertDiv.innerHTML = '';
+      }, 4000);
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+  const adminData = JSON.parse(sessionStorage.getItem("adminData"));
+
+  // ✅ Validate presence & role
+  if (!adminData || !adminData.role || adminData.role.toLowerCase() !== "admin") {
+    alert("Unauthorized access! Please log in as admin.");
+    sessionStorage.clear();
+    window.location.href = "login.html";
+    return;
+  }
+  // ✅ If authenticated, show admin details & page content
+  document.getElementById('adminName').textContent = adminData.email.split('@')[0];
+  document.getElementById('loadingScreen').style.display = 'none';
+  document.getElementById('mainContent').style.display = 'block';
+  loadCategories();
+});
+
+    // 🔹 Logout
+    function logout() {
+      localStorage.clear();
+      alert('Logged out successfully!');
+      window.location.href = 'login.html';
+    }
+
+    // 🔹 Load categories
+    async function loadCategories(searchText = "") {
+      try {
+        const response = await fetch(`${API_BASE}/categories`);
+        if (!response.ok) throw new Error('Failed to load categories');
+
+        const categories = await response.json();
+        const list = document.getElementById("categoriesList");
+        list.innerHTML = "";
+
+        const filtered = categories.filter(cat =>
+          cat.name.toLowerCase().includes(searchText.toLowerCase())
+        );
+
+        if (filtered.length === 0) {
+          list.innerHTML = `<p class="text-muted">No categories found.</p>`;
+          return;
+        }
+
+        filtered.forEach(cat => {
+  const item = document.createElement("div");
+  item.className = "col-md-3 mb-3";
+
+  item.innerHTML = `
+    <div class="card h-100 category-card">
+      <img src="${cat.imageUrl || ''}"
+           class="card-img-top category-image"
+           alt="${cat.name}"
+           onerror="this.src='https://via.placeholder.com/300x200?text=No+Image'">
+      <div class="card-body text-center d-flex flex-column">
+        <strong class="cat-name mb-2">${cat.name}</strong>
+
+        <!-- Manage Products button (below image, above actions) -->
+        <div class="mb-2">
+          <button class="btn btn-outline-primary btn-sm manage-products-btn w-100">Manage Products</button>
+        </div>
+
+        <div class="d-flex justify-content-center mt-auto gap-2">
+          <button class="btn btn-warning btn-sm edit-btn">Edit</button>
+          <button class="btn btn-danger btn-sm delete-btn">Delete</button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  // attach event listeners (safe, avoids quoting/escaping issues)
+  item.querySelector('.manage-products-btn').addEventListener('click', () => {
+    goToProducts(cat.id);
+  });
+
+  item.querySelector('.edit-btn').addEventListener('click', () => {
+    editCategory(cat.id, cat.name, cat.imageUrl || '');
+  });
+
+  item.querySelector('.delete-btn').addEventListener('click', () => {
+    deleteCategory(cat.id);
+  });
+
+  list.appendChild(item);
+});
+
+      } catch (error) {
+        console.error("Error loading categories:", error);
+        showAlert("Failed to load categories. Please try again.");
+      }
+    }
+
+    // 🔹 Add new category
+    document.getElementById("addCategoryForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const name = document.getElementById("categoryName").value.trim();
+      const imageUrl = document.getElementById("categoryImage").value.trim();
+
+      if (!name || !imageUrl) {
+        showAlert("Both fields are required!");
+        return;
+      }
+
+      try {
+        const response = await fetch(`${API_BASE}/categories`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name, imageUrl })
+        });
+
+        if (!response.ok) throw new Error('Failed to add category');
+        document.getElementById("categoryName").value = "";
+        document.getElementById("categoryImage").value = "";
+        loadCategories();
+        showAlert("Category added successfully!", "success");
+      } catch (error) {
+        console.error("Error adding category:", error);
+        showAlert("Failed to add category. Please try again.");
+      }
+    });
+
+    // --- EDIT CATEGORY ---
+let editModal;
+
+function editCategory(id, oldName, oldImage) {
+  document.getElementById("editCategoryId").value = id;
+  document.getElementById("editCategoryName").value = oldName;
+  document.getElementById("editCategoryImage").value = oldImage || "";
+
+  const modalEl = document.getElementById("editCategoryModal");
+  editModal = new bootstrap.Modal(modalEl);
+  editModal.show();
+}
+
+// --- HANDLE SAVE ---
+document.getElementById("editCategoryForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+
+  const id = document.getElementById("editCategoryId").value;
+  const name = document.getElementById("editCategoryName").value.trim();
+  const imageUrl = document.getElementById("editCategoryImage").value.trim();
+
+  if (!name || !imageUrl) {
+    showAlert("Both fields are required!");
+    return;
+  }
+
+  try {
+    const response = await fetch(`${API_BASE}/categories/${id}`, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": sessionStorage.getItem("adminToken")
+      },
+      body: JSON.stringify({ id, name, imageUrl })
+    });
+
+    const result = await response.json();
+    console.log("Update response:", result);
+
+    if (!response.ok) {
+      if (response.status === 401) {
+        alert("Session expired. Please login again.");
+        sessionStorage.clear();
+        window.location.href = "login.html";
+        return;
+      }
+      throw new Error("Failed to update category");
+    }
+
+    showAlert("Category updated successfully!", "success");
+    editModal.hide();
+
+    // 🔹 Add small delay before reloading to ensure DB sync
+    setTimeout(() => loadCategories(), 500);
+
+  } catch (error) {
+    console.error("Error updating category:", error);
+    showAlert("Failed to update category. Please try again.");
+  }
+});
+
+
+    // 🔹 Delete category
+    async function deleteCategory(id) {
+      if (!confirm("Are you sure you want to delete this category?")) return;
+
+      try {
+        const response = await fetch(`${API_BASE}/categories/${id}`, { method: "DELETE" });
+        if (!response.ok) throw new Error('Failed to delete category');
+        loadCategories();
+        showAlert("Category deleted successfully!", "success");
+      } catch (error) {
+        console.error("Error deleting category:", error);
+        showAlert("Failed to delete category. Please try again.");
+      }
+    }
+
+    // 🔹 Search functionality
+    document.getElementById("searchCategory").addEventListener("input", function () {
+      const searchText = this.value.trim();
+      loadCategories(searchText);
+    });
+
+
+    function goToProducts(categoryId) {
+  // redirect and pass categoryId as query param
+  window.location.href = `admin-products.html?categoryId=${categoryId}`;
+}
+
+  </script>
+
+<!-- Edit Category Modal -->
+<div class="modal fade" id="editCategoryModal" tabindex="-1" aria-labelledby="editCategoryModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <form id="editCategoryForm">
+        <div class="modal-header">
+          <h5 class="modal-title" id="editCategoryModalLabel">Edit Category</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body">
+          <input type="hidden" id="editCategoryId">
+          <div class="mb-3">
+            <label for="editCategoryName" class="form-label">Category Name</label>
+            <input type="text" class="form-control" id="editCategoryName" required>
+          </div>
+          <div class="mb-3">
+            <label for="editCategoryImage" class="form-label">Image URL</label>
+            <input type="text" class="form-control" id="editCategoryImage" required>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Changes</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+</body>
+</html>

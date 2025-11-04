@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Payment - Food Retail</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+  <style>
+    .payment-option { cursor: pointer; }
+    .summary-box { background: #f8f9fa; border-radius: 10px; padding: 20px; }
+    .extra-box { margin-top: 10px; display: none; }
+  </style>
+</head>
+<body>
+  <div class="container py-5">
+    <h3 class="mb-4">Complete Payment</h3>
+    <div class="row">
+      <!-- Payment options -->
+      <div class="col-md-7">
+        <div id="paymentOptions" class="list-group">
+          <label class="list-group-item">
+            <input type="radio" name="payment" value="UPI" class="form-check-input me-2"> UPI
+            <div id="upiBox" class="extra-box">
+              <input type="text" id="upiId" class="form-control" placeholder="Enter UPI ID">
+            </div>
+          </label>
+          <label class="list-group-item">
+            <input type="radio" name="payment" value="Card" class="form-check-input me-2"> Credit / Debit Card
+            <div id="cardBox" class="extra-box">
+              <input type="text" class="form-control mb-2" placeholder="Card Number">
+              <input type="text" class="form-control mb-2" placeholder="MM/YY">
+              <input type="password" class="form-control" placeholder="CVV">
+            </div>
+          </label>
+          <label class="list-group-item">
+            <input type="radio" name="payment" value="EMI" class="form-check-input me-2"> EMI
+          </label>
+          <label class="list-group-item">
+            <input type="radio" name="payment" value="NetBanking" class="form-check-input me-2"> Net Banking
+            <div id="netBankingBox" class="extra-box">
+              <input type="text" class="form-control" placeholder="Enter Bank Name">
+            </div>
+          </label>
+          <label class="list-group-item">
+            <input type="radio" name="payment" value="COD" class="form-check-input me-2"> Cash on Delivery
+          </label>
+          <label class="list-group-item">
+            <input type="radio" name="payment" value="GiftCard" class="form-check-input me-2"> Gift Card
+            <div id="giftCardBox" class="extra-box">
+              <input type="text" class="form-control" placeholder="Enter Gift Card Code">
+            </div>
+          </label>
+        </div>
+      </div>
+
+      <!-- Order summary -->
+      <div class="col-md-5">
+        <div class="summary-box">
+          <h5>Order Summary</h5>
+          <div class="d-flex justify-content-between">
+            <span>Subtotal</span>
+            <span id="paySubtotal">Rs 0</span>
+          </div>
+          <div class="d-flex justify-content-between text-success" id="payDiscountRow" style="display:none;">
+            <span>Discount</span>
+            <span id="payDiscount">-Rs 0</span>
+          </div>
+          <hr>
+          <div class="d-flex justify-content-between fw-bold">
+            <span>Total</span>
+            <span id="payTotal">Rs 0</span>
+          </div>
+          <div class="d-grid mt-3">
+            <button id="confirmPaymentBtn" class="btn btn-primary btn-lg">Pay Now</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script>
+  // Load pending order data
+  const pending = JSON.parse(localStorage.getItem('pendingOrder') || 'null');
+  if (!pending) {
+    alert("No pending order found. Please go back to Order Summary.");
+    window.location.href = "order-summary.html";
+  }
+
+  // Render summary
+  document.getElementById('paySubtotal').textContent = `Rs ${pending.subtotal.toFixed(2)}`;
+  if (pending.discount > 0) {
+    document.getElementById('payDiscountRow').style.display = 'flex';
+    document.getElementById('payDiscount').textContent = `-Rs ${pending.discount.toFixed(2)}`;
+  }
+  document.getElementById('payTotal').textContent = `Rs ${pending.finalTotal.toFixed(2)}`;
+
+  // Toggle input fields dynamically
+  document.querySelectorAll('input[name="payment"]').forEach(radio => {
+    radio.addEventListener('change', () => {
+      document.querySelectorAll('.extra-box').forEach(box => box.style.display = 'none');
+      if (radio.value === "UPI") document.getElementById('upiBox').style.display = 'block';
+      if (radio.value === "Card") document.getElementById('cardBox').style.display = 'block';
+      if (radio.value === "NetBanking") document.getElementById('netBankingBox').style.display = 'block';
+      if (radio.value === "GiftCard") document.getElementById('giftCardBox').style.display = 'block';
+    });
+  });
+
+  // Handle payment confirmation
+  document.getElementById('confirmPaymentBtn').addEventListener('click', () => {
+    const method = document.querySelector('input[name="payment"]:checked');
+    if (!method) {
+      alert("Please select a payment method.");
+      return;
+    }
+
+    // Create new order
+    const orders = JSON.parse(localStorage.getItem('orders') || '[]');
+    const newOrder = {
+      id: Date.now(),
+      items: pending.cart,
+      subtotal: pending.subtotal,
+      discount: pending.appliedDiscount ? { code: pending.appliedDiscount.code, amount: pending.discount } : null,
+      total: pending.finalTotal,
+      address: pending.selectedAddress,
+      paymentMethod: method.value,
+      status: `Order Placed (${method.value.toUpperCase()})`,
+      orderDate: new Date().toISOString().split("T")[0],
+      placedAt: new Date().toISOString()
+    };
+    orders.push(newOrder);
+    localStorage.setItem('orders', JSON.stringify(orders));
+
+    // --- Deduct stock directly from products list ---
+    let products = JSON.parse(localStorage.getItem('products') || '[]');
+    pending.cart.forEach(item => {
+      const product = products.find(p => p.name.trim().toLowerCase() === item.name.trim().toLowerCase());
+      if (product) {
+        product.stock = Math.max(0, (product.stock || 0) - (item.quantity || 1));
+      }
+    });
+    localStorage.setItem('products', JSON.stringify(products));
+
+    // Cleanup temporary data
+    localStorage.removeItem('cart');
+    localStorage.removeItem('appliedDiscount');
+    localStorage.removeItem('selectedAddress');
+    localStorage.removeItem('selectedAddressIndex');
+    localStorage.removeItem('pendingOrder');
+
+    window.location.href = "orders.html";
+  });
+</script>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>

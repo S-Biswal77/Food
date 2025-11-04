@@ -1,0 +1,833 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Products - Food Retail</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+  <style>
+    /* Cart icon in header */
+    .cart-header {
+      position: fixed;
+      top: 20px;
+      right: 20px;
+      z-index: 1050;
+      background: #fff;
+      border-radius: 50px;
+      padding: 12px 16px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.15);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      border: 1px solid #dee2e6;
+    }
+    .cart-header:hover {
+      box-shadow: 0 4px 20px rgba(0,0,0,0.2);
+      transform: translateY(-1px);
+    }
+    .cart-badge {
+      background: #dc3545;
+      color: white;
+      border-radius: 50%;
+      padding: 2px 6px;
+      font-size: 12px;
+      font-weight: bold;
+      min-width: 18px;
+      text-align: center;
+      line-height: 1.2;
+    }
+
+    /* Top horizontal category bar */
+    .cat-bar {
+      display:flex;
+      gap:.5rem;
+      overflow-x:auto;
+      padding:.5rem 1rem;
+      white-space:nowrap;
+      border-bottom:1px solid #e9ecef;
+      background:#fff;
+      -webkit-overflow-scrolling: touch;
+    }
+    .cat-pill {
+      flex: 0 0 auto;
+      padding:.45rem 1rem;
+      border-radius:999px;
+      border:1px solid #dee2e6;
+      background:transparent;
+      cursor:pointer;
+      font-weight:500;
+    }
+    .cat-pill:focus{outline:3px solid rgba(13,110,253,0.12);}
+    .cat-pill.active{
+      background:#0d6efd;
+      color:#fff;
+      border-color:#0d6efd;
+    }
+
+    /* Layout */
+    .products-wrap{display:flex;gap:1.5rem;align-items:flex-start}
+    .left-sidebar{width:240px;padding:1rem;border-right:1px solid #e9ecef}
+    .sidebar-list{list-style:none;padding:0;margin:0}
+    .sidebar-list li{padding:.35rem 0;cursor:pointer}
+    .sidebar-list li:focus{outline:3px solid rgba(13,110,253,0.12)}
+
+    /* Highlight animation for selected product */
+    .highlight {
+      animation: highlightFlash 1.2s ease-out;
+      box-shadow:0 0 0 3px rgba(13,110,253,0.18);
+    }
+    @keyframes highlightFlash{
+      0%{box-shadow:0 0 0 6px rgba(13,110,253,0.25)}
+      100%{box-shadow:0 0 0 0 rgba(13,110,253,0)}
+    }
+
+    /* Rating stars */
+    .rating { display:flex; gap:4px; align-items:center; }
+    .star { width:20px; height:20px; cursor:pointer; }
+    .star svg { width:100%; height:100%; fill: #e4e5e9; }
+    .star.filled svg { fill: #f6c94d; }
+
+    /* Wishlist heart as overlay */
+    .card-img-wrap{position:relative}
+    .wishlist-btn{
+      position:absolute; top:8px; right:8px; z-index:5; background:rgba(255,255,255,0.9); border-radius:50%; border:none; width:36px; height:36px; display:flex; align-items:center; justify-content:center; cursor:pointer;
+      transition: all 0.2s ease;
+    }
+    .wishlist-btn.active{
+      background:#ffe9e9;
+    }
+    .wishlist-btn.active svg{
+      fill: #dc3545;
+      color: #dc3545;
+    }
+
+    /* Cart icon button smaller */
+    .cart-btn { display:flex; align-items:center; justify-content:center; padding:.45rem; border-radius:.35rem; }
+
+    /* Responsive: collapse sidebar on small screens */
+    @media (max-width: 767.98px){
+      .products-wrap{flex-direction:column}
+      .left-sidebar{display:none}
+      .offcanvas-toggle{display:inline-block}
+    }
+
+    .offcanvas-toggle{display:none}
+  </style>
+</head>
+<body>
+  <!-- Cart Icon Header -->
+  <div class="cart-header" id="cartHeader" onclick="goTo('cart.html')" title="Go to Cart">
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <path d="M7 4h-2l-1 2h2l1-2zm0 0" fill="currentColor" />
+      <path d="M7 18c-1.1 0-1.99.9-1.99 2S5.9 22 7 22s2-.9 2-2-.9-2-2-2zm10 0c-1.1 0-1.99.9-1.99 2S15.9 22 17 22s2-.9 2-2-.9-2-2-2zM7.16 14l.84-2h7.45c.75 0 1.41-.42 1.75-1.05l2.76-5.49-1.72-.86-2.76 5.49H8.53L7.16 14z" fill="currentColor"/>
+    </svg>
+    <span class="cart-badge" id="cartBadge">0</span>
+  </div>
+
+  <!-- Top category bar (sticky) -->
+  <div class="sticky-top bg-white">
+    <div class="cat-bar" id="topCategoryBar" role="tablist" aria-label="Categories">
+      <!-- pills injected by JS -->
+    </div>
+  </div>
+
+  <div class="container-fluid py-4">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+      <h2 id="categoryTitle" class="mb-0"></h2>
+      <!-- mobile: sidebar toggle -->
+      <button class="btn btn-outline-secondary offcanvas-toggle d-md-none" type="button" data-bs-toggle="offcanvas" data-bs-target="#sidebarOffcanvas" aria-controls="sidebarOffcanvas">
+        All items
+      </button>
+    </div>
+
+    <div class="products-wrap">
+      <!-- LEFT SIDEBAR (desktop) -->
+      <aside class="left-sidebar d-none d-md-block" id="leftSidebar" aria-label="Category items">
+        <h5 id="sidebarTitle">Category</h5>
+        <small id="sidebarCount" class="text-muted"></small>
+        <ul id="sidebarList" class="sidebar-list mt-2" role="list"></ul>
+        <div class="mt-3">
+          <a id="viewAllLink" class="btn btn-sm btn-outline-primary" href="#">View full category</a>
+        </div>
+      </aside>
+
+      <!-- MAIN PRODUCTS -->
+      <main class="flex-fill px-2" id="mainContent">
+        <div id="productsList" class="row g-4">
+          <!-- product cards injected here -->
+        </div>
+
+        <div class="mt-4">
+          <button id="backBtn" class="btn btn-secondary">Back to Categories</button>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Offcanvas for mobile sidebar -->
+  <div class="offcanvas offcanvas-start" tabindex="-1" id="sidebarOffcanvas" aria-labelledby="sidebarOffcanvasLabel">
+    <div class="offcanvas-header">
+      <h5 id="sidebarOffcanvasLabel">Items</h5>
+      <button type="button" class="btn-close text-reset" data-bs-dismiss="offcanvas" aria-label="Close"></button>
+    </div>
+    <div class="offcanvas-body">
+      <ul id="sidebarListMobile" class="sidebar-list" role="list"></ul>
+    </div>
+  </div>
+
+  <!-- Quantity modal -->
+  <div class="modal fade" id="qtyModal" tabindex="-1" aria-labelledby="qtyModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-sm modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title" id="qtyModalLabel">Quantity</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body text-center">
+          <div class="d-flex justify-content-center align-items-center gap-2 mb-3">
+            <button type="button" class="btn btn-outline-secondary" id="qtyMinus">-</button>
+            <input type="number" id="qtyInput" value="1" min="1" style="width:70px;text-align:center;" class="form-control" />
+            <button type="button" class="btn btn-outline-secondary" id="qtyPlus">+</button>
+          </div>
+          <div id="selectedProductInfo" class="mb-2 text-muted small"></div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-primary w-100" id="qtyContinue">Continue</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast for feedback -->
+  <div class="position-fixed bottom-0 end-0 p-3" style="z-index: 1080">
+    <div id="cartToast" class="toast align-items-center text-bg-success border-0" role="alert" aria-live="assertive" aria-atomic="true">
+      <div class="d-flex">
+        <div class="toast-body">Item added to cart</div>
+        <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast" aria-label="Close"></button>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+
+
+  <script>
+    
+    // Products page script (API-integrated)
+  
+    const API_PUBLIC_BASE = "http://localhost:8080/api/public";
+  
+
+// --- Universal Helper to get user or guest session ---
+function getUserOrSession() {
+  let user = null;
+
+  try {
+    // Try to get current user from sessionStorage
+    user = JSON.parse(sessionStorage.getItem("customerData") || sessionStorage.getItem("currentUser"));
+  } catch (e) {
+    console.warn("⚠️ Failed to parse current user:", e);
+  }
+
+  if (user && user.id) {
+    return { customerId: user.id, sessionId: null };
+  } else {
+    // Create / get guest session
+    let sessionId = localStorage.getItem("guestSessionId");
+    if (!sessionId) {
+      sessionId = "guest-" + Date.now();
+      localStorage.setItem("guestSessionId", sessionId);
+    }
+    return { customerId: null, sessionId };
+  }
+}
+
+
+    // Helper navigation 
+    function goTo(filename){
+      const base = window.location.href.substring(0, window.location.href.lastIndexOf('/') + 1);
+      window.location.href = base + filename;
+    }
+  
+    // --- Update cart badge count (fetch from backend) ---
+async function updateCartBadge() {
+  const badge = document.getElementById("cartBadge");
+  if (!badge) return;
+
+  try {
+    const { customerId, sessionId } = getUserOrSession();
+    const params = new URLSearchParams();
+    if (customerId) params.append("customerId", customerId);
+    if (sessionId) params.append("sessionId", sessionId);
+
+    const response = await fetch(`http://localhost:8080/api/cart?${params.toString()}`);
+    if (!response.ok) throw new Error("Failed to fetch cart items");
+
+    const cartItems = await response.json();
+    const uniqueCount = cartItems.length || 0;
+
+    badge.textContent = uniqueCount;
+    badge.style.display = uniqueCount > 0 ? "inline-block" : "none";
+  } catch (err) {
+    console.error("⚠️ Error updating cart badge:", err);
+    badge.textContent = "0";
+  }
+}
+
+  
+  
+    // --- keep localStorage helpers intact (other logic uses them) ---
+    function getCategoriesFromStorage() {
+      return JSON.parse(localStorage.getItem('categories')) || [];
+    }
+    function getProductsFromStorage() {
+      return JSON.parse(localStorage.getItem('products')) || [];
+    }
+  
+    // Utilities - DOM references (unchanged)
+    const topBar = document.getElementById('topCategoryBar');
+    const sidebarList = document.getElementById('sidebarList');
+    const sidebarListMobile = document.getElementById('sidebarListMobile');
+    const sidebarTitle = document.getElementById('sidebarTitle');
+    const sidebarCount = document.getElementById('sidebarCount');
+    const productsList = document.getElementById('productsList');
+    const categoryTitle = document.getElementById('categoryTitle');
+    const viewAllLink = document.getElementById('viewAllLink');
+  
+    // Local state for modal
+    let currentModalProduct = null;
+  
+    // Global productsMap used by the page (categoryName -> products array)
+    // will be initialized asynchronously
+    let productsMap = {};
+  
+    // ========== NEW: Backend fetch helpers ==========
+  
+    async function fetchPublicCategories() {
+      try {
+        const res = await fetch(`${API_PUBLIC_BASE}/categories`);
+        if (!res.ok) throw new Error('Failed to fetch categories');
+        const cats = await res.json();
+        return Array.isArray(cats) ? cats : [];
+      } catch (err) {
+        console.warn('fetchPublicCategories error:', err);
+        return [];
+      }
+    }
+  
+    async function fetchProductsByCategoryId(categoryId) {
+      try {
+        const res = await fetch(`${API_PUBLIC_BASE}/products/category/${categoryId}`);
+        if (!res.ok) throw new Error('Failed to fetch products for category ' + categoryId);
+        const prods = await res.json();
+        return Array.isArray(prods) ? prods : [];
+      } catch (err) {
+        console.warn('fetchProductsByCategoryId error for', categoryId, err);
+        return [];
+      }
+    }
+  
+    // Normalize product shape to what the page expects:
+    // { name, price, img, stock }
+    function normalizeProductFromBackend(p) {
+      return {
+        name: p.name || p.fullName || 'Unnamed',
+        price: (function() {
+          // if numeric price available, convert to "Rs X" display; otherwise prefer p.price or empty string
+          if (typeof p.price === 'number') return `Rs ${p.price}`;
+          return p.price || (p.unitPrice ? `Rs ${p.unitPrice}` : '');
+        })(),
+        img: p.imageUrl || p.image || p.img || '',
+        stock: (p.stockQuantity != null) ? p.stockQuantity : (p.stock != null ? p.stock : Infinity)
+      };
+    }
+  
+    // ========== Build productsMap using backend (async) ==========
+    // This will also update localStorage 'categories' and 'products' for compatibility
+    async function buildProductsMapFromBackend() {
+      // 1) Attempt to fetch categories from backend
+      const categories = await fetchPublicCategories();
+  
+      if (!categories || categories.length === 0) {
+        // backend returned nothing — fallback to existing storage/default
+        console.info('No backend categories found — falling back to localStorage/default products');
+        const fallback = buildProductsMap(); // original synchronous function (keeps fallback behavior)
+        return { map: fallback, categoriesFromBackend: false };
+      }
+  
+      // 2) For each category, fetch products
+      const map = {};
+      const allProductsFlat = []; // will contain raw backend product objects for localStorage
+      for (const cat of categories) {
+        map[cat.name] = []; // ensure category key exists even if empty
+        const productsForCat = await fetchProductsByCategoryId(cat.id);
+        // Normalize and push
+        productsForCat.forEach(prod => {
+          const normalized = normalizeProductFromBackend(prod);
+          map[cat.name].push(normalized);
+          // keep a backend-friendly version for localStorage 'products' (store minimal fields incl. categoryId)
+          allProductsFlat.push({
+            id: prod.id || null,
+            name: normalized.name,
+            price: normalized.price,
+            image: normalized.img,
+            stock: normalized.stock,
+            categoryId: cat.id
+          });
+        });
+      }
+  
+      // 3) Persist fetched categories & products into localStorage for compatibility with existing logic
+      try {
+        const categoriesToStore = categories.map(c => ({ id: c.id, name: c.name, imageUrl: c.imageUrl || c.image || '' }));
+        localStorage.setItem('categories', JSON.stringify(categoriesToStore));
+        localStorage.setItem('products', JSON.stringify(allProductsFlat));
+      } catch (err) {
+        console.warn('Failed to update localStorage with backend data', err);
+      }
+  
+      return { map, categoriesFromBackend: true };
+    }
+    // ========== ORIGINAL sync fallback builder (keeps your previous behavior) ==========
+    // NOTE: This function is left intact and is used as fallback when backend not available.
+    function buildProductsMap() {
+      const storedCategories = getCategoriesFromStorage();
+      const storedProducts = getProductsFromStorage();
+  
+      if (storedCategories.length > 0 && storedProducts.length > 0) {
+        // create map from categoryId -> categoryName
+        const idToName = {};
+        storedCategories.forEach(c => { idToName[c.id] = c.name; });
+  
+        const map = {};
+        // initialize categories (so empty categories show up too)
+        storedCategories.forEach(c => { map[c.name] = []; });
+  
+        // assign products to category names
+        storedProducts.forEach(p => {
+          const catName = idToName[p.categoryId] || 'Uncategorized';
+          if (!map[catName]) map[catName] = [];
+          // normalize product shape to match existing expectations
+          map[catName].push({
+            name: p.name,
+            price: p.price,
+            img: p.image || '',
+            stock: p.stock || 0
+          });
+        });
+  
+        return map;
+      } else {
+        // fallback to default embedded data
+        return {};
+      }
+    }
+    // ========== The rest of page rendering functions are reused as-is ==========
+  
+    // Build top category bar from productsMap keys
+    function renderTopBar(activeCategory){
+      topBar.innerHTML = '';
+      Object.keys(productsMap).forEach((cat) => {
+        const btn = document.createElement('button');
+        btn.className = 'cat-pill';
+        btn.textContent = cat;
+        btn.setAttribute('role','tab');
+        btn.setAttribute('aria-selected', 'false');
+        btn.addEventListener('click', () => selectCategory(cat, true));
+        btn.addEventListener('keydown', (e) => {
+          if(e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectCategory(cat, true); }
+        });
+        topBar.appendChild(btn);
+      });
+      // set active if provided
+      if(activeCategory) {
+        const pill = Array.from(topBar.children).find(n => n.textContent === activeCategory);
+        if(pill){ pill.classList.add('active'); pill.setAttribute('aria-selected','true'); }
+      }
+    }
+  
+    // Render sidebar list (desktop and mobile) and product grid
+    function renderSidebarAndProducts(category){
+      const list = productsMap[category] || [];
+      sidebarTitle.textContent = category;
+      sidebarCount.textContent = `${list.length} items`;
+      sidebarList.innerHTML = '';
+      sidebarListMobile.innerHTML = '';
+  
+      list.forEach((p, idx) => {
+        // Sidebar item (desktop)
+        const li = document.createElement('li');
+        li.tabIndex = 0;
+        li.textContent = p.name;
+        li.addEventListener('click', () => scrollToProduct(category, idx));
+        li.addEventListener('keydown', (e) => { if(e.key === 'Enter' || e.key === ' ') scrollToProduct(category, idx); });
+        sidebarList.appendChild(li);
+  
+        // Mobile sidebar item
+        const liMob = li.cloneNode(true);
+        liMob.addEventListener('click', () => {
+          const offcanvas = bootstrap.Offcanvas.getInstance(document.getElementById('sidebarOffcanvas'));
+          if(offcanvas) offcanvas.hide();
+          scrollToProduct(category, idx);
+        });
+        sidebarListMobile.appendChild(liMob);
+      });
+  
+      // view all link: degrade to category page (if exists)
+      viewAllLink.href = `?category=${encodeURIComponent(category)}`;
+  
+      // Render product grid
+      productsList.innerHTML = '';
+      list.forEach((p, idx) => {
+        const col = document.createElement('div');
+        col.className = 'col-12 col-sm-6 col-md-4 col-lg-3';
+        // give each card a stable id for scroll/highlight
+        const pid = `product-${category.replace(/\s+/g,'-')}-${idx}`;
+        // compute existing rating/favorite from localStorage
+        const key = `prd_${pid}`;
+        const saved = JSON.parse(localStorage.getItem(key) || '{}');
+        const rating = saved.rating || 0;
+        const fav = saved.fav || false;
+  
+        col.innerHTML = `
+          <div class="card h-100 shadow-sm" id="${pid}" data-product-id="${pid}">
+            <div class="card-img-wrap">
+              <img src="${p.img || 'https://via.placeholder.com/400x300?text=No+Image'}" loading="lazy" class="card-img-top" alt="${p.name}" style="height:220px; object-fit:cover;">
+              <button class="wishlist-btn ${fav ? 'active' : ''}" title="Add to wishlist" aria-pressed="${fav}" data-pid="${pid}">
+                <!-- heart svg -->
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                  <path d="M12 21s-7.5-4.534-9.6-7.02A5.4 5.4 0 0 1 4.5 4.8C6.06 3.08 8.45 3 10 4.2c.9.7 1.16 1 2 1 0.84 0 1.1-.3 2-.99 1.55-1.2 3.94-1.12 5.5.6a5.4 5.4 0 0 1 2.1 9.18C19.5 16.466 12 21 12 21z" fill="${fav ? '#dc3545' : 'currentColor'}"/>
+                </svg>
+              </button>
+            </div>
+            <div class="card-body d-flex flex-column">
+              <div class="d-flex justify-content-between align-items-start mb-2">
+                <h5 class="card-title mb-0">${p.name}</h5>
+                <div class="rating" data-pid="${pid}">
+                  ${[1,2,3,4,5].map(i => `<span class="star ${i<=rating? 'filled':''}" data-value="${i}" data-pid="${pid}"><svg viewBox="0 0 20 20"><path d="M10 1.6l2.3 4.67 5.15.75-3.72 3.63.88 5.12L10 13.77 4.44 15.47l.88-5.12L1.6 6.72l5.15-.75L10 1.6z"/></svg></span>`).join('')}
+                </div>
+              </div>
+              <p class="card-text text-muted mb-1">${p.price}</p>
+  <p class="small ${p.stock <= 0 ? 'text-danger' : p.stock < 10 ? 'text-warning' : 'text-success'} mb-3">
+    ${p.stock > 0 ? (p.stock < 10 ? `Only ${p.stock} left` : `In Stock (${p.stock})`) : 'Out of Stock'}
+  </p>
+  <div class="mt-auto">
+    <button class="btn btn-primary w-100 cart-btn" data-pid="${pid}" 
+            ${p.stock <= 0 ? 'disabled' : ''} 
+            title="Add to cart" aria-label="Add to cart">
+                    <!-- cart svg -->
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                      <path d="M7 4h-2l-1 2h2l1-2zm0 0" fill="currentColor" />
+                      <path d="M7 18c-1.1 0-1.99.9-1.99 2S5.9 22 7 22s2-.9 2-2-.9-2-2-2zm10 0c-1.1 0-1.99.9-1.99 2S15.9 22 17 22s2-.9 2-2-.9-2-2-2zM7.16 14l.84-2h7.45c.75 0 1.41-.42 1.75-1.05l2.76-5.49-1.72-.86-2.76 5.49H8.53L7.16 14z" fill="currentColor"/>
+                    </svg>
+                  </button>
+                </div>
+              </div>
+            </div>`;
+        productsList.appendChild(col);
+      });
+  
+      // attach wishlist, rating and cart listeners AFTER DOM insertion
+      attachControlListeners(category);
+    }
+  
+    function attachControlListeners(category){
+      // wishlist toggles
+      Array.from(document.querySelectorAll('.wishlist-btn')).forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          const pid = btn.getAttribute('data-pid');
+          toggleWishlist(pid, btn);
+        });
+      });
+  
+      // rating stars
+      Array.from(document.querySelectorAll('.star')).forEach(st => {
+        st.addEventListener('click', (e) => {
+          const value = parseInt(st.getAttribute('data-value'));
+          const pid = st.getAttribute('data-pid');
+          setRating(pid, value);
+          // update UI
+          const stars = document.querySelectorAll(`.star[data-pid="${pid}"]`);
+          stars.forEach(s => s.classList.toggle('filled', parseInt(s.getAttribute('data-value')) <= value));
+        });
+      });
+  
+      // cart buttons open modal
+      Array.from(document.querySelectorAll('.cart-btn')).forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          const pid = btn.getAttribute('data-pid');
+          openQtyModal(pid);
+        });
+      });
+    }
+  
+    // Wishlist persistence
+    function toggleWishlist(pid, btn){
+      const key = `prd_${pid}`;
+      const obj = JSON.parse(localStorage.getItem(key) || '{}');
+      obj.fav = !obj.fav;
+      localStorage.setItem(key, JSON.stringify(obj));
+      btn.classList.toggle('active', obj.fav);
+      btn.setAttribute('aria-pressed', obj.fav);
+  
+      // Update the heart SVG fill color
+      const svg = btn.querySelector('svg path');
+      if (svg) {
+        svg.setAttribute('fill', obj.fav ? '#dc3545' : 'currentColor');
+      }
+    }
+  
+    // Rating persistence
+    function setRating(pid, value){
+      const key = `prd_${pid}`;
+      const obj = JSON.parse(localStorage.getItem(key) || '{}');
+      obj.rating = value;
+      localStorage.setItem(key, JSON.stringify(obj));
+    }
+  
+    // ---------- MODAL + QTY TOTAL LOGIC (unchanged) ----------
+    function parseUnitPrice(priceStr) {
+      if (!priceStr) return 0;
+      const cleaned = priceStr.replace(/,/g, '');
+      const m = cleaned.match(/([0-9]+(?:\.[0-9]+)?)/);
+      return m ? parseFloat(m[1]) : 0;
+    }
+    function formatRs(amount) {
+      return `Rs ${amount.toFixed(2)}`;
+    }
+  
+    function updateQtyTotal() {
+      if (!currentModalProduct) return;
+      const qty = Math.max(1, parseInt(document.getElementById('qtyInput').value || 1));
+      const card = document.getElementById(currentModalProduct);
+      if (!card) return;
+      const title = card.querySelector('.card-title')?.textContent || '';
+      const priceStr = card.querySelector('.card-text')?.textContent || '';
+      const unitPrice = parseUnitPrice(priceStr);
+      const total = unitPrice * qty;
+      document.getElementById('selectedProductInfo').textContent =
+        `${title} — ${priceStr} × ${qty} = ${formatRs(total)}`;
+    }
+  
+    function openQtyModal(pid){
+      currentModalProduct = pid;
+      document.getElementById('qtyInput').value = 1;
+      updateQtyTotal();
+      const qtyModal = new bootstrap.Modal(document.getElementById('qtyModal'));
+      qtyModal.show();
+    }
+  
+    // modal quantity controls: keep behavior unchanged
+    const qtyPlusElOld = document.getElementById('qtyPlus');
+    const qtyMinusElOld = document.getElementById('qtyMinus');
+    const qtyContinueElOld = document.getElementById('qtyContinue');
+  
+    qtyPlusElOld.replaceWith(qtyPlusElOld.cloneNode(true));
+    qtyMinusElOld.replaceWith(qtyMinusElOld.cloneNode(true));
+    qtyContinueElOld.replaceWith(qtyContinueElOld.cloneNode(true));
+  
+    const qtyPlusEl = document.getElementById('qtyPlus');
+    const qtyMinusEl = document.getElementById('qtyMinus');
+    const qtyInputEl = document.getElementById('qtyInput');
+    const qtyContinueEl = document.getElementById('qtyContinue');
+  
+    qtyPlusEl.addEventListener('click', () => {
+      qtyInputEl.value = parseInt(qtyInputEl.value || 1) + 1;
+      updateQtyTotal();
+    });
+    qtyMinusEl.addEventListener('click', () => {
+      qtyInputEl.value = Math.max(1, parseInt(qtyInputEl.value || 1) - 1);
+      updateQtyTotal();
+    });
+  
+    qtyInputEl.addEventListener('input', () => {
+      let v = parseInt(qtyInputEl.value) || 1;
+      if (v < 1) v = 1;
+      qtyInputEl.value = v;
+      updateQtyTotal();
+    });
+  
+   // ✅ Add to Cart — now integrated with backend API (supports both customer & guest)
+   qtyContinueEl.addEventListener('click', async () => {
+  const qty = Math.max(1, parseInt(document.getElementById('qtyInput').value || 1));
+  if (!currentModalProduct) return;
+
+  const pid = currentModalProduct;
+  const card = document.getElementById(pid);
+  const name = card.querySelector('.card-title').textContent;
+  const price = card.querySelector('.card-text').textContent;
+  const imageUrl = card.querySelector('.card-img-top').src;
+  const category = document.getElementById('sidebarTitle').textContent ||
+                   (new URLSearchParams(window.location.search).get('category')) || 'Unknown';
+
+  // Stock check (keep this as-is)
+  const allProducts = getProductsFromStorage();
+  const product = allProducts.find(pr => pr.name === name);
+  const availableStock = product ? product.stock : Infinity;
+
+  if (qty > availableStock) {
+    alert(`Only ${availableStock} units of ${name} are available in stock.`);
+    return;
+  }
+
+
+// 🧩 STEP 1: Get customer or guest session info
+let currentUser =
+  JSON.parse(sessionStorage.getItem("customerData")) ||
+  JSON.parse(sessionStorage.getItem("currentUser")) ||
+  JSON.parse(localStorage.getItem("customerData")) ||
+  JSON.parse(localStorage.getItem("currentUser")) ||
+  null;
+
+let sessionId = localStorage.getItem("guestSessionId");
+
+// If guest user and no sessionId yet, create one
+if (!currentUser && !sessionId) {
+  sessionId = "guest-" + Date.now();
+  localStorage.setItem("guestSessionId", sessionId);
+}
+
+console.log("✅ currentUser:", currentUser);
+console.log("✅ sessionId:", sessionId);
+
+
+  // 🧩 STEP 2: Build cart item payload
+  const cartItem = {
+    customerId: currentUser && currentUser.id ? currentUser.id : null,
+    sessionId: currentUser && currentUser.id ? null : sessionId,
+    productId: product?.id || null,
+    productName: name,
+    price: parseFloat(price.replace(/[^\d.]/g, "")) || 0,
+    quantity: qty,
+    imageUrl: imageUrl,
+    categoryName: category
+  };
+
+  console.log("🧾 Payload to backend:", cartItem);
+
+  // 🧩 STEP 3: API Call
+  try {
+    const response = await fetch("http://localhost:8080/api/cart/add", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(cartItem)
+    });
+
+    const result = await response.json();
+    console.log("✅ API Response:", result);
+
+    if (!response.ok) {
+      console.error("❌ Add to cart failed:", response.status);
+      alert("Failed to add item to cart.");
+    } else {
+      console.log("🛒 Item successfully added to cart!");
+
+      // Update cart badge
+      await updateCartBadge();
+
+
+      // Close modal
+      const qtyModalEl = document.getElementById("qtyModal");
+      const qtyModal = bootstrap.Modal.getInstance(qtyModalEl);
+      if (qtyModal) qtyModal.hide();
+
+      // Show toast
+      const toastEl = document.getElementById("cartToast");
+      const toast = new bootstrap.Toast(toastEl);
+      toast.show();
+
+      // Reset modal state
+      currentModalProduct = null;
+    }
+  } catch (error) {
+    console.error("⚠️ Error adding to cart:", error);
+    alert("Error adding to cart.");
+  }
+});
+
+    // Smooth scroll + highlight
+    function scrollToProduct(category, index){
+      const pid = `product-${category.replace(/\s+/g,'-')}-${index}`;
+      const el = document.getElementById(pid);
+      if(el){
+        el.scrollIntoView({behavior:'smooth', block:'center'});
+        el.classList.add('highlight');
+        setTimeout(()=> el.classList.remove('highlight'), 1200);
+      }
+    }
+  
+    // Select category (update bar active state, render sidebar & products)
+    function selectCategory(category, updateUrl = false){
+      // update active pill
+      Array.from(topBar.children).forEach(ch => {
+        const isActive = ch.textContent === category;
+        ch.classList.toggle('active', isActive);
+        ch.setAttribute('aria-selected', isActive ? 'true' : 'false');
+      });
+  
+      // update title and lists
+      categoryTitle.textContent = category;
+      renderSidebarAndProducts(category);
+  
+      // optionally update URL (pushState) so page is linkable
+      if(updateUrl){
+        const newUrl = `${window.location.pathname}?category=${encodeURIComponent(category)}`;
+        history.pushState({}, '', newUrl);
+      }
+    }
+    // ========== Initialization (async) ==========
+    (async function init(){
+      // Try to build productsMap from backend. If backend unavailable, fallback to localStorage/default.
+      const result = await buildProductsMapFromBackend();
+      productsMap = result.map;
+  
+      // build top bar
+      const urlParams = new URLSearchParams(window.location.search);
+  
+      // support categoryId param (from admin link) OR category name param
+      let initialCategory = null;
+      const categoryIdParam = urlParams.get('categoryId');
+      const categoryNameParam = urlParams.get('category');
+  
+      if (categoryIdParam) {
+        // map categoryId to name using stored categories (we updated localStorage earlier if backend succeeded)
+        const cats = getCategoriesFromStorage();
+        const found = cats.find(c => String(c.id) === String(categoryIdParam));
+        if (found) initialCategory = found.name;
+      }
+      if (!initialCategory) initialCategory = categoryNameParam || Object.keys(productsMap)[0];
+  
+      renderTopBar(initialCategory);
+      selectCategory(initialCategory, false);
+  
+      // Initialize cart badge
+      updateCartBadge();
+  
+      // back button listener - send back to categories (matching your site file)
+      document.getElementById('backBtn').addEventListener('click', () => goTo('categories.html'));
+  
+      // keyboard: left/right arrows scroll top bar horizontally
+      topBar.addEventListener('keydown', (e) => {
+        if(e.key === 'ArrowRight') topBar.scrollBy({left:120, behavior:'smooth'});
+        if(e.key === 'ArrowLeft') topBar.scrollBy({left:-120, behavior:'smooth'});
+      });
+  
+      // make pills focusable for keyboard users
+      Array.from(topBar.children).forEach(ch => ch.tabIndex = 0);
+  
+    })();
+  
+    // handle browser back/forward to update category UI when URL changes
+    window.addEventListener('popstate', () => {
+      // rebuild map in case localStorage changed (keeps previous behavior)
+      productsMap = buildProductsMap();
+      const urlParams = new URLSearchParams(window.location.search);
+      const category = urlParams.get('category') || Object.keys(productsMap)[0];
+      selectCategory(category, false);
+    });
+  </script>
+  
+
+</body>
+</html>

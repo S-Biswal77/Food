@@ -1,0 +1,240 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Login - Food Retail</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+</head>
+<body>
+    <div class="container py-5">
+        <div class="row justify-content-center">
+            <div class="col-md-6 col-lg-5">
+                <div class="card shadow-sm">
+                    <div class="card-body p-4">
+                        <h2 class="mb-3 text-center">Food Retail</h2>
+                        <p class="text-center text-muted mb-4">Login to your account</p>
+
+                        <!-- Error/Success Messages -->
+                        <div id="alertContainer"></div>
+
+                        <form id="loginForm">
+                            <div class="mb-3 text-start">
+                                <label for="role" class="form-label">Role</label>
+                                <select id="role" class="form-select">
+                                    <option value="customer" selected>Customer</option>
+                                    <option value="admin">Admin</option>
+                                </select>
+                            </div>
+                            <div class="mb-3 text-start">
+                                <label for="email" class="form-label">Email</label>
+                                <input type="email" class="form-control" id="email" placeholder="Enter email" required>
+                            </div>
+                            <div class="mb-3 text-start">
+                                <label for="password" class="form-label">Password</label>
+                                <input type="password" class="form-control" id="password" placeholder="Enter password" required>
+                            </div>
+                            <button type="submit" class="btn btn-primary w-100" id="loginBtn">Login</button>
+                        </form>
+
+                        <div class="text-center mt-3">
+                            <a href="forgot-password.html">Forgot Password?</a>
+                        </div>
+                        <div class="text-center mt-2">
+                            <a href="register.html">New user? Register</a>
+                        </div>
+                        <div class="text-center mt-2">
+                            <a href="#" id="guestBtn">Login as Guest</a>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const API_BASE = "http://localhost:8080/api";
+        const loginForm = document.getElementById('loginForm');
+        const loginBtn = document.getElementById('loginBtn');
+        const guestBtn = document.getElementById('guestBtn');
+        const alertContainer = document.getElementById('alertContainer');
+        
+        function showAlert(message, type = 'danger') {
+          alertContainer.innerHTML = `
+            <div class="alert alert-${type} alert-dismissible fade show" role="alert">
+              ${message}
+              <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+            </div>
+          `;
+          setTimeout(() => (alertContainer.innerHTML = ''), 4000);
+        }
+        
+        // No token validation on load (you said no /admin/validate). Keep page neutral.
+        
+        loginForm.addEventListener('submit', async (e) => {
+          e.preventDefault();
+        
+          const email = document.getElementById('email').value.trim();
+          const password = document.getElementById('password').value;
+          const selectedRole = document.getElementById('role').value; // 'customer' or 'admin'
+        
+          if (!email || !password) {
+            showAlert("Please enter both email and password!");
+            return;
+          }
+        
+          loginBtn.disabled = true;
+          loginBtn.textContent = 'Logging in...';
+        
+          try {
+            // Pick endpoint
+            const endpoint = selectedRole === 'admin'
+              ? `${API_BASE}/admin/auth/login`
+              : `${API_BASE}/customers/login`;
+        
+            const resp = await fetch(endpoint, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ email, password })
+            });
+        
+            // If backend returned something (200-299)
+            if (resp.ok) {
+              // Try to parse JSON safely
+              let payload = null;
+              try {
+                payload = await resp.json();
+              } catch (err) {
+                payload = null;
+              }
+        
+              // Normalize possible backend shapes:
+              // 1) { token: "...", admin: {...} } or { token: "...", customer: {...} }
+              // 2) { admin: {...} } or { customer: {...} }
+              // 3) { id: ..., email: ..., ... } (direct user object)
+              // 4) nothing (rare) -> treat as success but no data
+        
+              // If role is customer
+              if (selectedRole === 'customer') {
+                // If backend returned token, store it
+                if (payload && payload.token) {
+                  sessionStorage.setItem('customerToken', payload.token);
+                  sessionStorage.setItem('customerData', JSON.stringify(payload.customer || payload));
+                } else if (payload) {
+                  // store returned object as customerData (no token)
+                  sessionStorage.setItem('customerData', JSON.stringify(payload.customer || payload));
+                } else {
+                  // no payload: still allow (very unusual)
+                  sessionStorage.setItem('customerData', JSON.stringify({ email }));
+                }
+        
+                showAlert('Customer login successful! Redirecting...', 'success');
+                setTimeout(() => window.location.href = 'categories.html', 800);
+                return;
+              }
+        
+              // If role is admin
+              if (selectedRole === 'admin') {
+                // If backend returned token, store it
+                if (payload && payload.token) {
+                  sessionStorage.setItem('adminToken', payload.token);
+                  sessionStorage.setItem('adminData', JSON.stringify(payload.admin || payload));
+                  showAlert('Admin login successful! Redirecting...', 'success');
+                  setTimeout(() => window.location.href = 'admin-dashboard.html', 800);
+                  return;
+                }
+        
+                // If backend returned admin object without token, accept it
+                if (payload && (payload.admin || payload.id || payload.email)) {
+                  const adminObj = payload.admin || payload;
+                  sessionStorage.setItem('adminData', JSON.stringify(adminObj));
+                  showAlert('Admin login successful! Redirecting...', 'success');
+                  setTimeout(() => window.location.href = 'admin-dashboard.html', 800);
+                  return;
+                }
+        
+                // If backend responded OK but payload is empty, still proceed (fallback)
+                // But first try localStorage patch (older flow)
+                const users = JSON.parse(localStorage.getItem('users')) || [];
+                const matched = users.find(u => u.email === email && u.password === password && (u.role === 'admin' || u.role === 'ADMIN'));
+        
+                if (matched) {
+                  const adminUser = {
+                    id: matched.id || null,
+                    fullName: matched.fullName || 'Admin',
+                    email: matched.email,
+                    phone: matched.phone,
+                    role: matched.role || 'ADMIN'
+                  };
+                  localStorage.setItem('adminData', JSON.stringify(adminUser));
+                  showAlert('Admin login (local) successful! Redirecting...', 'success');
+                  setTimeout(() => window.location.href = 'admin-dashboard.html', 800);
+                  return;
+                }
+        
+                // No admin info found
+                showAlert('Admin login succeeded but no admin data returned. Please check backend.', 'warning');
+                loginBtn.disabled = false;
+                loginBtn.textContent = 'Login';
+                return;
+              }
+            } else {
+              // resp not ok (4xx/5xx). Try to read error message
+              let errorText;
+              try {
+                const errJson = await resp.json();
+                // backend may return { error: "..."} or {message: "..."} or {success:false, error: "..."}
+                errorText = errJson.error || errJson.message || JSON.stringify(errJson);
+              } catch (err) {
+                errorText = await resp.text();
+              }
+        
+              // For admin: if backend says invalid, fall back to localStorage check
+              if (selectedRole === 'admin') {
+                const users = JSON.parse(localStorage.getItem('users')) || [];
+                const matched = users.find(u => u.email === email && u.password === password && (u.role === 'admin' || u.role === 'ADMIN'));
+                if (matched) {
+                  const adminUser = {
+                    id: matched.id || null,
+                    fullName: matched.fullName || 'Admin',
+                    email: matched.email,
+                    phone: matched.phone,
+                    role: matched.role || 'ADMIN'
+                  };
+                  localStorage.setItem('adminData', JSON.stringify(adminUser));
+                  showAlert('Admin login successful (localStorage fallback). Redirecting...', 'success');
+                  setTimeout(() => window.location.href = 'admin-dashboard.html', 800);
+                  return;
+                }
+              }
+        
+              showAlert(errorText || 'Invalid email or password!');
+              loginBtn.disabled = false;
+              loginBtn.textContent = 'Login';
+              return;
+            }
+        
+          } catch (err) {
+            console.error('Login error', err);
+            showAlert('Network or server error. Check console for details.');
+          } finally {
+            loginBtn.disabled = false;
+            loginBtn.textContent = 'Login';
+          }
+        });
+        
+        // Guest login
+        guestBtn.addEventListener('click', (e) => {
+          e.preventDefault();
+          const guestUser = { fullName: "Guest User", role: "GUEST" };
+          localStorage.setItem("currentUser", JSON.stringify(guestUser));
+          showAlert("Logged in as Guest! Redirecting...", "success");
+          setTimeout(() => (window.location.href = "categories.html"), 800);
+        });
+        </script>
+        
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>
